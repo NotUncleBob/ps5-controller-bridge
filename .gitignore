@@ -14,3 +14,16 @@
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Local profiles, registry records, keys and private captures are never source.
+/profiles/
+/private/
+*.bin
+*.elf
+*.anterior*
+profile.json
+metadata.json
+target-*.txt
+probe-summary-*.json
+*.jsonl
+/.venv/

@@ -1,0 +1,7 @@
+ifndef PS5_PAYLOAD_SDK
+$(error Set PS5_PAYLOAD_SDK to the PS5 payload SDK directory)
+endif
+include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
+
+bt_registry_probe.elf: bt_registry_probe.c
+	$(CC) -O2 -Wall -Wextra -o $@ $< -lSceRegMgr
