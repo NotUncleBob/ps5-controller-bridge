@@ -46,6 +46,14 @@ def _request(path: str, payload: dict | None = None, *, timeout: int = 8) -> dic
             result = json.load(response)
     except HTTPError as exc:
         if exc.code == 400:
+            if path == "/api/controllers/usb/prepare":
+                try:
+                    reason = json.loads(exc.read(4096)).get("error")
+                except (OSError, ValueError, AttributeError):
+                    reason = None
+                if reason == "usb_not_paired":
+                    raise HostError("USB: Empareja primero el DualShock 4 con la PS5 y vuelve a conectarlo aquí.") from exc
+                raise HostError("USB: No se pudo leer el DualShock 4. Revisa el cable de datos y vuelve a intentarlo.") from exc
             if path == "/api/rp/verify":
                 try:
                     reason = json.loads(exc.read(4096)).get("reason")
@@ -124,6 +132,19 @@ def open_scanned_title(console_ip: str, profile: str, title_id: str,
     if result.get("confirmed") is not True or result.get("title_id") != title_id:
         raise HostError("Remote Play did not confirm the selected title")
     return {"confirmed": True, "title_id": title_id}
+
+
+def prepare_controller_usb(console: str) -> dict:
+    console_ip, _ = address(console)
+    result = _request("/api/controllers/usb/prepare", {"console_ip": console_ip}, timeout=20)
+    row = result.get("profile")
+    if (result.get("prepared") is not True or not isinstance(row, dict)
+            or not isinstance(row.get("name"), str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", row["name"])
+            or row.get("type") != "dualshock4" or row.get("format") != "ps5ctl"
+            or type(row.get("has_record")) is not bool):
+        raise HostError("USB: No se pudo comprobar el mando guardado.")
+    return {"prepared": True, "profile": {k: row[k] for k in ("name", "type", "format", "has_record")}}
 
 
 def controller_profiles() -> list[dict]:

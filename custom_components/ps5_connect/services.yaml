@@ -300,6 +300,9 @@ remove_remote_play:
 wake_from_rest:
   name: Wake from rest mode
   description: Send one authenticated Remote Play wake request and verify that the paired console turns on. A fully powered-off console needs Bluetooth. Administrator only.
+prepare_controller_usb:
+  name: Prepare a DualShock 4 over USB
+  description: Read and save one connected controller without changing its console pairing. Administrator only.
 controller_usb_status:
   name: Detect USB controllers
   description: Check for wired DualShock 4 and DualSense controllers on the Home Assistant host. Administrator only.

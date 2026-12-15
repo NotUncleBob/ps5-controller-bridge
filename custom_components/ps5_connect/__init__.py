@@ -21,6 +21,7 @@ from .catalog import retain_titles
 from .covers import fetch_icon, missing_icons, save_icon
 from .dashboard import register_assets, schedule_panel
 from .host_client import HostConsoleMismatch, HostError, archive_controller, bluetooth_status, check_controller_backups, close_bluetooth_live, controller_profiles, import_lab_controller, lab_controller_profiles, open_bluetooth_live, open_scanned_title, pair_remote_play, press_bluetooth_live, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_bluetooth, start_slow_scan, verify_bluetooth, verify_remote_play, wake_from_rest
+from .host_client import prepare_controller_usb
 from .profiles import activate_user, generate_pin, prepare_user, profile_users, users_with_avatars, read_pin_status
 from .release_status import ReleaseStatus
 from .ps5upload_start import start_ps5upload
@@ -155,6 +156,20 @@ async def async_setup(hass, config):
         name = call.service
         if name == "controller_usb_status":
             return await hass.async_add_executor_job(controller_usb_status)
+        if name == "prepare_controller_usb":
+            if entry.options.get("setup_controller_type") != "dualshock4":
+                raise HomeAssistantError("USB: Elige DualShock 4 en Equipamiento.")
+            try:
+                await hass.async_add_executor_job(require_host_console, entry.data["console"])
+                result = await hass.async_add_executor_job(prepare_controller_usb, entry.data["console"])
+            except HostError as exc:
+                raise HomeAssistantError(str(exc)) from exc
+            if entry.options.get("setup_controller_type") == "dualshock4":
+                selected = result["profile"]["name"]
+                if entry.options.get("setup_usb_controller") != selected:
+                    hass.config_entries.async_update_entry(
+                        entry, options={**entry.options, "setup_usb_controller": selected})
+            return result
         if name in ("reset_setup", "restore_setup", "archive_controller", "import_lab_controller",
                     "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest",
                     "bluetooth_status", "verify_bluetooth", "start_bluetooth",
@@ -341,10 +356,14 @@ async def async_setup(hass, config):
                         archive_controller, call.data["name"])
                 except HostError as exc:
                     raise HomeAssistantError(str(exc)) from exc
-                if entry.options.get("setup_bt_controller") == call.data["name"]:
+                if call.data["name"] in (entry.options.get("setup_bt_controller"),
+                                         entry.options.get("setup_usb_controller")):
                     options = dict(entry.options)
-                    options.pop("setup_bt_controller", None)
-                    options.pop("setup_bt_verified", None)
+                    if options.get("setup_usb_controller") == call.data["name"]:
+                        options.pop("setup_usb_controller", None)
+                    if options.get("setup_bt_controller") == call.data["name"]:
+                        options.pop("setup_bt_controller", None)
+                        options.pop("setup_bt_verified", None)
                     hass.config_entries.async_update_entry(entry, options=options)
                 return archived
             if name == "import_lab_controller":
@@ -412,6 +431,7 @@ async def async_setup(hass, config):
                         "remote_play_profiles": rp_profiles,
                         "controller_profiles_available": controller_available,
                         "lab_controller_profiles": lab_profiles,
+                        "usb_controller": entry.options.get("setup_usb_controller"),
                         "controller_profiles": controllers}
             if name == "save_equipment":
                 try:
@@ -423,6 +443,7 @@ async def async_setup(hass, config):
                            "setup_has_jailbreak": selected["has_jailbreak"],
                            "setup_controller_type": selected["controller_type"]}
                 if selected["controller_type"] != entry.options.get("setup_controller_type"):
+                    options.pop("setup_usb_controller", None)
                     options.pop("setup_bt_controller", None)
                     options.pop("setup_bt_verified", None)
                 if selected["has_jailbreak"] != entry.options.get("setup_has_jailbreak"):
@@ -718,12 +739,13 @@ async def async_setup(hass, config):
 
     names = ("check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status",
-             "launch", "stop", "suspend", "resume", "power", "import_lab_controller", "controller_usb_status")
+             "launch", "stop", "suspend", "resume", "power", "import_lab_controller",
+             "controller_usb_status", "prepare_controller_usb")
     required_response = {"check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status"}
     admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
-    required_response.add("controller_usb_status")
-    admin.add("controller_usb_status")
+    required_response.update(("controller_usb_status", "prepare_controller_usb"))
+    admin.update(("controller_usb_status", "prepare_controller_usb"))
     for name in names:
         fields = {vol.Optional("entry_id"): str}
         if name == "operations":

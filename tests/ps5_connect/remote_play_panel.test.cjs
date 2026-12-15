@@ -123,6 +123,7 @@ test("USB step waits for the configured model and preserves saved Bluetooth veri
   panel.setupActive = true;
   panel.setupStep = "controller";
   panel.equipmentStored.controller_type = "dualshock4";
+  panel.renderControllerProfiles = () => {};
   for (const id of ["#setup-controller", "#lab-controller"]) {
     Object.assign(panel.q(id), {append() {}, replaceChildren() {}});
   }
@@ -130,6 +131,8 @@ test("USB step waits for the configured model and preserves saved Bluetooth veri
   let models = [];
   panel.ha.callService = async (_, service) => {
     loads.push(service);
+    if (service === "prepare_controller_usb") return {response: {prepared: true, profile: {
+      name: "ds4-usb", type: "dualshock4", has_record: false, format: "ps5ctl"}}};
     return {response: {available: true, models}};
   };
   panel.renderSetupController();
@@ -141,14 +144,28 @@ test("USB step waits for the configured model and preserves saved Bluetooth veri
   models = ["dualsense"];
   await panel.checkControllerUSB();
   assert.match(panel.q("#usb-status").textContent, /otro modelo/);
+  const previous = panel.q("#usb-status").textContent;
+  let writes = 0;
+  Object.defineProperty(panel.q("#usb-status"), "textContent", {
+    get() { return previous; }, set() { writes++; }, configurable: true
+  });
+  Object.defineProperty(panel.q("#retry-usb"), "disabled", {set() { writes++; }, configurable: true});
+  await panel.checkControllerUSB();
+  assert.equal(writes, 0, "background checks must not flash the button or repeat status announcements");
+  delete panel.q("#retry-usb").disabled;
+  delete panel.q("#usb-status").textContent;
   models = ["dualshock4"];
   await panel.checkControllerUSB();
-  assert.match(panel.q("#usb-status").textContent, /detectado/);
+  assert.equal(panel.setupStep, "bluetooth");
+  assert.equal(panel.usbPrepared(), true);
+  panel.renderSetupController();
+  assert.equal(panel.q("#controller-usb").hidden, true);
+  assert.match(panel.q("#controller-alternative-help").textContent, /guardado/);
   assert.equal(panel.controllerComplete(), false);
   panel.controllerProfiles = [{name: "pad", type: "dualshock4", has_record: true, format: "bridge"}];
   panel.renderSetupController();
   await panel.checkControllerUSB();
   assert.equal(panel.q("#controller-saved").hidden, false);
   assert.equal(panel.q("#controller-usb").hidden, true);
-  assert.deepEqual(loads, Array(3).fill("controller_usb_status"));
+  assert.deepEqual(loads, [...Array(4).fill("controller_usb_status"), "prepare_controller_usb"]);
 });
