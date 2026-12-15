@@ -1,6 +1,6 @@
 # PS5 Connect app: estado y descubrimiento
 
-Versión de desarrollo 0.3.22. Esta app ofrece estado DDP, perfiles de Uso a distancia, comprobación de una sesión guardada sin pulsar botones, escaneo gradual de títulos, encendido y pulsaciones breves mediante una identidad Bluetooth ya guardada. La sesión de mando se cierra tras cinco segundos sin actividad o veinte segundos de uso. Las operaciones de radio conservan un bloqueo común y restauran el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. La integración de Home Assistant envía únicamente el ELF oficial de PS5Upload tras la confirmación de que la consola ya está liberada y vuelve a comprobar su ausencia antes de enviarlo.
+Versión de desarrollo 0.3.23. Esta app ofrece estado DDP, perfiles de Uso a distancia, comprobación de una sesión guardada sin pulsar botones, escaneo gradual de títulos, encendido y pulsaciones breves mediante una identidad Bluetooth ya guardada. En el mando en vivo, el adaptador recupera su dirección original tras tres segundos sin pulsaciones o veinte segundos desde la primera pulsación; la siguiente pulsación inicia otro ciclo. Las operaciones de radio conservan un bloqueo común y restauran el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. La integración de Home Assistant envía únicamente el ELF oficial de PS5Upload tras la confirmación de que la consola ya está liberada y vuelve a comprobar su ausencia antes de enviarlo.
 
 ## Configuración
 

@@ -1,6 +1,8 @@
 # Empaquetado de PS5 Connect para Home Assistant
 
-Estado al 15 de diciembre de 2026: la app 0.1.0 y la integración AVA1 están instaladas **como desarrollo local** en una instancia de HAOS. La app respondió a `/health`, descubrió una PS5 y mostró su estado DDP. La integración creó una entrada cargada, expuso entidades de reproducción y catálogo, registró el panel y leyó cuatro perfiles, 92 títulos y 92 carátulas. Esto valida esa parte de lectura y presentación, no el flujo completo de control.
+Al 15 de diciembre de 2026, la app 0.3.23 y la integración 0.3.30 están instaladas **como desarrollo local** en una instancia de HAOS. Core 2026.12.2 aceptó la configuración y volvió a iniciar. Lovelace sirve el recurso 0.3.28 y `/health` responde. La consola sigue sin responder por AVA1, así que el catálogo y los usuarios se limitan a las selecciones guardadas.
+
+La [limpieza permanente](../custom_components/ps5_connect/README.md#desinstalación) se activa al eliminar la entrada. En este despliegue se verificó que el reinicio conserva los datos. La entrada real sigue instalada. Al actualizar el paquete YAML distribuido, hay que actualizar también las claves y la huella SHA-256 de `cleanup.py` para reconocer esa versión durante la desinstalación.
 
 ## Estructura actual
 

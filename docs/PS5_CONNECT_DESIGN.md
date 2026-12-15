@@ -1,10 +1,10 @@
 # PS5 Connect — diseño de la integración
 
-Estado: diseño vigente al 15 de diciembre de 2026. El desarrollo está en `ps5-controller-bridge`, rama `codex/ps5-connect`. En HAOS están instaladas la app 0.3.12 y la integración 0.3.10. Se verificaron la detección de la consola encendida, la consulta del asistente y la entrega de los archivos del panel. Falta confirmar el recorrido desde el móvil y la prueba de encendido.
+Al 15 de diciembre de 2026, la app 0.3.23 y la integración 0.3.30 están activas en HAOS. Home Assistant Core 2026.12.2 volvió a iniciar. Hay un dispositivo PS5, `remote`, `switch`, sensor de energía, título y perfil guardados, además de automatizaciones, scripts, escenas y ayudantes. La consola no respondió a ping/DDP y AVA1 expiró, por lo que no se pudo enumerar el resto de juegos y usuarios. El mando físico no se probó.
 
 ## Estado de implementación (registro previo)
 
-La app 0.3.12 y la integración 0.3.10 incluyen envío condicional de PS5Upload, encendido Bluetooth con identidad guardada y una sesión de mando en vivo de cinco segundos ociosa y veinte segundos máximos. Estas funciones se probaron con simulaciones. Las observaciones siguientes corresponden a la primera instalación de desarrollo. El desarrollo y los cambios se mantienen únicamente en `ps5-controller-bridge`, conforme al alcance indicado por el usuario.
+La versión instalada incluye encendido Bluetooth con identidad guardada y ciclos de mando en vivo de tres segundos ociosos y veinte segundos máximos desde la primera pulsación. Ese comportamiento aún no se ha probado con hardware. Las observaciones siguientes corresponden a la primera instalación de desarrollo y conservan su contexto histórico.
 
 - La app local de Home Assistant y la integración AVA1 de PS5 Connect están instaladas como desarrollo. La app detecta el estado DDP de la consola; la integración y el panel 0.1.2 están cargados.
 - La lectura real devolvió cuatro perfiles, 92 títulos con inventario completo y 92 carátulas. El panel muestra biblioteca y perfiles.
@@ -98,13 +98,13 @@ La versión 1.1.14 ya usa un modal con cruceta, botones de hombro, triángulo y 
 | Modo | Título y estado | Efecto al tocar |
 | --- | --- | --- |
 | Código del perfil | «Introducir código del perfil», cuatro casillas visibles y aclaración «Se escribe aquí» | agrega un símbolo/dígito al formulario; no envía una pulsación a la consola |
-| Mando en vivo | «Mando conectado a la PS5», estado de sesión y contador | envía una pulsación real; confirma recepción o muestra el error |
+| Mando en vivo | «Mando listo», estado de sesión y contador del ciclo | envía una pulsación real; confirma recepción o muestra el error |
 
 Ambos usarán una silueta liviana inspirada en el DualSense, sin imagen o marca propietaria copiada: hombros en dos grupos laterales, cruceta a la izquierda, botones de acción a la derecha y controles centrales. En el código de perfil se muestran solo los diez botones admitidos, cada uno con símbolo y número; las cuatro elecciones, Deshacer y Borrar son accesibles sin desplazamiento horizontal. En el mando en vivo se muestran direcciones, cruz, círculo, cuadrado, triángulo, PS, Options y hombros conforme a las capacidades verificadas del puente. No se dibujan sticks analógicos funcionales si el puente solo envía botones discretos.
 
 En móvil, las superficies táctiles miden al menos 44 × 44 px, caben en el ancho disponible, muestran estado presionado y mantienen contraste en temas claro/oscuro. Los nombres accesibles describen la acción y el modo; hay soporte para teclado, lector de pantalla y reducción de movimiento. El fondo del mando no se usa como superficie de toque para evitar comandos accidentales. El botón de cerrar/cancelar siempre es visible.
 
-La sesión interactiva tiene una cola serial. Cada pulsación se acepta una vez, se emite y se libera antes de la siguiente. Tras 5 segundos sin nuevas pulsaciones se cierra; aunque haya actividad, se cierra a los 20 segundos desde que la conexión queda establecida. Si el usuario pulsa después, se establece una sesión nueva. El panel muestra «Conectando», «Listo», «Enviando», «Cerrando» y errores recuperables. No reenvía automáticamente comandos tras un fallo. El adaptador nuevo debe reutilizar los constructores de reportes, bloqueo del radio y restauración del puente sin modificar su núcleo. La viabilidad de mantener una conexión abierta para varios botones se valida con una prueba aislada frente al límite actual de 20 segundos de las secuencias del puente antes de prometer el comportamiento en la UI.
+La sesión interactiva tiene una cola serial. Cada pulsación se acepta una vez, se emite y se libera antes de la siguiente. El adaptador conserva su dirección original hasta la primera pulsación; después mantiene la dirección del mando durante 3 segundos desde la última pulsación, hasta 20 segundos desde la primera. Al vencer el plazo se cierra y restaura la dirección original. Una pulsación posterior establece un ciclo nuevo. El panel muestra «Preparando», «Listo», «Enviando» y errores recuperables. No reenvía automáticamente comandos tras un fallo. El adaptador nuevo reutiliza los constructores de reportes, el bloqueo del radio y la restauración del puente sin modificar su núcleo; falta una prueba con hardware.
 
 ## 7. Contratos y estados que se deben fijar
 

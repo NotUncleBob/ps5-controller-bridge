@@ -1,0 +1,108 @@
+input_boolean:
+  ps5_connect_game_mode:
+    name: PS5 Connect game mode
+    icon: mdi:controller-classic
+
+input_text:
+  ps5_connect_title_id:
+    name: PS5 Connect title ID
+    icon: mdi:gamepad-variant
+    max: 9
+    pattern: "^[A-Za-z]{4}[0-9]{5}$"
+
+automation:
+  - id: ps5_connect_track_game_mode
+    alias: PS5 Connect - track game mode
+    description: Keep the game-mode helper in sync with the console media player.
+    trigger:
+      - platform: state
+        entity_id: media_player.ps5_connect_192_168_249_88
+        to: playing
+        id: game_started
+      - platform: state
+        entity_id: media_player.ps5_connect_192_168_249_88
+        from: playing
+        to: idle
+        id: game_stopped
+      - platform: state
+        entity_id: media_player.ps5_connect_192_168_249_88
+        to: "off"
+        id: game_stopped
+    action:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: game_started
+            sequence:
+              - service: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.ps5_connect_game_mode
+        default:
+          - service: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.ps5_connect_game_mode
+
+  - id: ps5_connect_clear_game_mode_in_rest
+    alias: PS5 Connect - clear game mode in rest
+    description: Clear the game-mode helper when the console enters rest mode.
+    trigger:
+      - platform: state
+        entity_id: sensor.ps5_connect_192_168_249_88_ps5_power_state
+        to: rest
+    action:
+      - service: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.ps5_connect_game_mode
+
+script:
+  ps5_connect_wake_console:
+    alias: PS5 Connect - wake console
+    icon: mdi:power
+    sequence:
+      - service: switch.turn_on
+        target:
+          entity_id: switch.ps5_connect_192_168_249_88_ps5_power
+
+  ps5_connect_shutdown_console:
+    alias: PS5 Connect - shut down console
+    icon: mdi:power-off
+    sequence:
+      - service: switch.turn_off
+        target:
+          entity_id: switch.ps5_connect_192_168_249_88_ps5_power
+
+  ps5_connect_launch_selected_game:
+    alias: PS5 Connect - launch selected game
+    icon: mdi:gamepad-variant
+    sequence:
+      - service: media_player.play_media
+        target:
+          entity_id: media_player.ps5_connect_192_168_249_88
+        data:
+          media_content_type: game
+          media_content_id: "{{ states('input_text.ps5_connect_title_id') | upper }}"
+
+  ps5_connect_press_ps:
+    alias: PS5 Connect - press PS button
+    icon: mdi:sony-playstation
+    sequence:
+      - service: remote.send_command
+        target:
+          entity_id: remote.ps5_connect_192_168_249_88_ps5_remote
+        data:
+          command: [ps]
+
+scene:
+  - id: ps5_connect_gaming
+    name: PS5 Connect - gaming
+    icon: mdi:controller-classic
+    entities:
+      input_boolean.ps5_connect_game_mode:
+        state: "on"
+
+  - id: ps5_connect_idle
+    name: PS5 Connect - idle
+    icon: mdi:controller-classic-off
+    entities:
+      input_boolean.ps5_connect_game_mode:
+        state: "off"

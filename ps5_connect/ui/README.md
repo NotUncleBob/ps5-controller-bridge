@@ -17,7 +17,7 @@ Los tres eventos hacen bubble y son composed, de modo que el formulario o panel 
 
 ## Estado en vivo
 
-El panel asigna los atributos state (disconnected, connecting, ready, sending, closing, error) y remaining-seconds. El componente solo los muestra. El controlador de la sesión implementa la cola de pulsaciones, el cierre tras 5 segundos de inactividad y el límite de 20 segundos desde la conexión. Puede usar disabled para bloquear los controles; Cerrar permanece disponible.
+El panel asigna los atributos state (disconnected, connecting, ready, sending, closing, error) y remaining-seconds. El componente solo los muestra. El controlador de la sesión implementa la cola de pulsaciones, el cierre tras 3 segundos de inactividad desde la última pulsación y el límite de 20 segundos desde la primera pulsación del ciclo. Una pulsación posterior inicia otro ciclo. Puede usar disabled para bloquear los controles; Cerrar permanece disponible.
 
 Para traducir la interfaz, asignar un objeto parcial a la propiedad labels; acepta codeTitle, liveTitle, codeHint, liveHint, close, codeInput, codeSlots, typeCode, undo, clear, dpad, face, empty, states y buttons. El valor del código solo se guarda en memoria del componente mientras está conectado y se borra al desmontarlo.
 

@@ -7,10 +7,17 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import EngineError
+from .entity import console_device_info
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([Console(entry)])
+    console = Console(entry, async_add_entities)
+    entities = [console]
+    selected = entry.runtime_data.selected_title
+    if selected:
+        console._known_titles.add(selected["title_id"])
+        entities.append(Game(entry.runtime_data, entry, selected["title_id"]))
+    async_add_entities(entities)
     if entry.runtime_data.engine is not None or entry.options.get("setup_has_jailbreak") is False:
         await entry.runtime_data.async_request_refresh()
 
@@ -22,15 +29,50 @@ class Console(CoordinatorEntity, MediaPlayerEntity):
         | MediaPlayerEntityFeature.PLAY_MEDIA
     )
 
-    def __init__(self, entry):
+    def __init__(self, entry, async_add_entities):
         super().__init__(entry.runtime_data)
         self._attr_unique_id = entry.entry_id
         self._attr_name = entry.title
+        self._attr_device_info = console_device_info(entry)
+        self._async_add_entities = async_add_entities
+        self._known_titles = set()
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.async_add_listener(self._sync_games))
+        self._sync_games()
+
+    def _sync_games(self):
+        library = self.coordinator.library
+        titles = (library or {}).get("titles", [])
+        selected = self.coordinator.selected_title
+        if (selected and (library is None or library.get("incomplete") is True
+                          or library.get("registered_unavailable"))
+                and all(title.get("title_id") != selected["title_id"] for title in titles)):
+            titles = [*titles, selected]
+        new_titles = [title for title in titles
+                      if title.get("title_id")
+                      and title.get("title_id") not in self._known_titles]
+        if not new_titles:
+            return
+        self._known_titles.update(title["title_id"] for title in new_titles)
+        self._async_add_entities(
+            [Game(self.coordinator, self.coordinator.config_entry, title["title_id"])
+             for title in new_titles],
+            update_before_add=True,
+        )
 
     @property
     def titles(self):
+        library = self.coordinator.library
+        titles = (library or {}).get("titles", [])
+        selected = self.coordinator.selected_title
+        if (selected and (library is None or library.get("incomplete") is True
+                          or library.get("registered_unavailable"))
+                and all(title.get("title_id") != selected["title_id"] for title in titles)):
+            titles = [*titles, selected]
         return {t["title_id"]: f"{t.get('title_name') or 'Untitled'} [{t['title_id']}]"
-                for t in (self.coordinator.library or {}).get("titles", [])
+                for t in titles
                 if t.get("title_id")}
 
     @property
@@ -96,3 +138,81 @@ class Console(CoordinatorEntity, MediaPlayerEntity):
         if len(self.active) != 1:
             raise HomeAssistantError("Use ps5_connect.stop with an explicit title_id")
         await self.control("kill", self.active[0])
+
+
+class Game(CoordinatorEntity, MediaPlayerEntity):
+    """A controllable media-player entity for one installed game."""
+
+    _attr_device_class = MediaPlayerDeviceClass.TV
+    _attr_supported_features = MediaPlayerEntityFeature.PLAY_MEDIA | MediaPlayerEntityFeature.STOP
+
+    def __init__(self, coordinator, entry, title_id):
+        super().__init__(coordinator)
+        self._entry = entry
+        self._title_id = title_id
+        self._attr_unique_id = f"{entry.entry_id}_game_{title_id}"
+        self._attr_device_info = console_device_info(entry)
+
+    @property
+    def _title(self):
+        library = self.coordinator.library
+        title = next((title for title in (library or {}).get("titles", [])
+                      if title.get("title_id") == self._title_id), None)
+        selected = self.coordinator.selected_title
+        if (title is None and selected and selected.get("title_id") == self._title_id
+                and (library is None or library.get("incomplete") is True
+                     or library.get("registered_unavailable"))):
+            return selected
+        return title
+
+    @property
+    def name(self):
+        title = self._title
+        title_name = title.get("title_name") if title else None
+        return f"{self._entry.title} {title_name or 'PS5 game'} [{self._title_id}]"
+
+    @property
+    def available(self):
+        return self._title is not None
+
+    @property
+    def state(self):
+        if any(app.get("title_id") == self._title_id
+               for app in self.coordinator.data or []):
+            return MediaPlayerState.PLAYING
+        return MediaPlayerState.IDLE
+
+    @property
+    def media_title(self):
+        title = self._title
+        return title.get("title_name") if title else None
+
+    @property
+    def extra_state_attributes(self):
+        active = next((app for app in self.coordinator.data or []
+                       if app.get("title_id") == self._title_id), None)
+        title = self._title or {}
+        return {
+            "title_id": self._title_id,
+            "execution_state": active.get("execution_state", "unknown") if active else "stopped",
+            "source": (self.coordinator.library or {}).get("source"),
+            "certain": title.get("certain"),
+        }
+
+    async def async_play_media(self, media_type, media_id, **kwargs):
+        await self.hass.services.async_call(
+            "ps5_connect", "launch",
+            {"entry_id": self._entry.entry_id, "title_id": self._title_id},
+            blocking=True,
+        )
+
+    async def async_media_stop(self):
+        if self.coordinator.config_entry.options.get("setup_has_jailbreak") is False:
+            raise HomeAssistantError("Stopping a game needs PS5Upload")
+        if self.coordinator.engine is None:
+            raise HomeAssistantError("Pair PS5Upload before controlling titles")
+        try:
+            await self.coordinator.engine.control("kill", self._title_id)
+        except EngineError as exc:
+            raise HomeAssistantError(str(exc)) from exc
+        await self.coordinator.async_request_refresh()

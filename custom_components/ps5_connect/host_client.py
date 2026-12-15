@@ -216,28 +216,32 @@ def start_bluetooth(console_ip: str, name: str, profile: str,
 def open_bluetooth_live(console_ip: str, name: str) -> dict:
     result = _request("/api/bt/live/open", {
         "console_ip": console_ip, "name": name, "confirmed": True,
-    }, timeout=95)
+    }, timeout=12)
     token = result.get("session_id")
     if (result.get("name") != name or not isinstance(token, str)
             or not re.fullmatch(r"[0-9a-f]{32}", token)
-            or result.get("type") not in ("dualsense", "dualshock4")
-            or type(result.get("remaining_seconds")) not in (int, float)
-            or not 0 < result["remaining_seconds"] <= 20):
+            or result.get("type") not in ("dualsense", "dualshock4")):
         raise HostError("Bluetooth controller session was not confirmed")
-    return {"session_id": token, "name": name, "type": result["type"],
-            "remaining_seconds": result.get("remaining_seconds", 0)}
+    return {"session_id": token, "name": name, "type": result["type"]}
 
 
 def press_bluetooth_live(session_id: str, button: str) -> dict:
     result = _request("/api/bt/live/press", {
         "session_id": session_id, "button": button,
-    }, timeout=8)
+    }, timeout=95)
     if (result.get("sent") is not True or result.get("button") != button
+            or type(result.get("cycle_started")) is not bool
             or type(result.get("remaining_seconds")) not in (int, float)
-            or not 0 <= result["remaining_seconds"] <= 20):
+            or not 0 <= result["remaining_seconds"] <= 20
+            or result.get("idle_seconds") != 3
+            or type(result.get("idle_remaining_seconds")) not in (int, float)
+            or not 0 <= result["idle_remaining_seconds"] <= 3):
         raise HostError("Bluetooth button was not confirmed")
     return {"sent": True, "button": button,
-            "remaining_seconds": result.get("remaining_seconds", 0)}
+            "cycle_started": result["cycle_started"],
+            "remaining_seconds": result["remaining_seconds"],
+            "idle_seconds": result["idle_seconds"],
+            "idle_remaining_seconds": result["idle_remaining_seconds"]}
 
 
 def close_bluetooth_live(session_id: str) -> dict:

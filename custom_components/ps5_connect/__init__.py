@@ -11,6 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service import async_register_admin_service
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import EngineError
@@ -18,6 +19,7 @@ from .ava_client import ACTIONS, AvaClient
 from .ava_onboarding import PairingManager
 from .ava_wire import PairingError
 from .catalog import retain_titles
+from .cleanup import RECENT_PREFIX, remove_entry_data
 from .covers import fetch_icon, missing_icons, save_icon
 from .dashboard import register_assets, schedule_panel
 from .host_client import HostConsoleMismatch, HostError, archive_controller, bluetooth_status, check_controller_backups, close_bluetooth_live, controller_profiles, import_lab_controller, lab_controller_profiles, open_bluetooth_live, open_scanned_title, pair_remote_play, press_bluetooth_live, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_bluetooth, start_slow_scan, verify_bluetooth, verify_remote_play, wake_from_rest
@@ -32,7 +34,7 @@ from .slow_catalog import from_remote_play
 DOMAIN = "ps5_connect"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 LOGGER = logging.getLogger(__name__)
-PLATFORMS = ["media_player", "sensor"]
+PLATFORMS = ["media_player", "sensor", "switch", "remote"]
 
 
 class Coordinator(DataUpdateCoordinator):
@@ -41,16 +43,183 @@ class Coordinator(DataUpdateCoordinator):
                          update_interval=timedelta(seconds=30))
         self.engine = engine
         self.console_state = "unknown"
+        self.users = []
+        self.foreground_uid = 0
+        self.next_user_scan = 0
         self.library = None
+        selected_uid = entry.options.get("setup_uid")
+        self.selected_user = ({
+            "uid": selected_uid,
+            "name": str(selected_uid),
+            "slot": None,
+            "activated": True,
+            "offline_activated": False,
+        } if type(selected_uid) is int and selected_uid > 0 else None)
+        selected_title_id = entry.options.get("setup_title_id")
+        selected_title_name = entry.options.get("setup_title_name")
+        self.selected_title = ({
+            "title_id": selected_title_id.upper(),
+            "title_name": selected_title_name or selected_title_id.upper(),
+            "certain": True,
+        } if isinstance(selected_title_id, str) and len(selected_title_id) == 9
+            and selected_title_id[:4].isalpha() and selected_title_id[4:].isdigit() else None)
         self.next_scan = 0
         self.library_lock = asyncio.Lock()
         self.cover_task = None
         self.release_status = ReleaseStatus()
         self.release_task = None
         self.bootstrap_lock = asyncio.Lock()
+        self.live_lock = asyncio.Lock()
+        self.live_session_id = None
+        self.live_controller = None
+        self.live_opened = None
+        self.live_panel_open = False
+        self.live_expiry = None
+        self.live_expiry_generation = 0
+        self.history_lock = asyncio.Lock()
+        self.history = Store(hass, 1, f"{RECENT_PREFIX}.{entry.entry_id}", private=True)
+        self.unloading = False
         self.cover_revision = 0
         self.retry_icons = {}
         self.art_folder = hass.config.path("www", "ps5_connect")
+
+    async def recent_games(self, user_id, titles):
+        """Persist at most 20 titles per HA user, removable with this entry."""
+        if not user_id:
+            raise HomeAssistantError("Recent games require a signed-in user")
+        async with self.history_lock:
+            if self.unloading:
+                raise HomeAssistantError("PS5 Connect is unloading")
+            users = await self.history.async_load() or {}
+            previous = users.get(user_id, [])
+            recent = list(dict.fromkeys([*titles, *previous]))[:20]
+            if recent != previous:
+                await self.history.async_save({**users, user_id: recent})
+            return {"titles": recent}
+
+    async def open_live(self, console, controller):
+        async with self.live_lock:
+            if self.unloading:
+                raise HostError("PS5 Connect is unloading")
+            if self.live_session_id is not None:
+                if self.live_controller != controller:
+                    if self.live_panel_open:
+                        raise HostError("Close the active controller panel before changing identity")
+                    await self._close_live_locked()
+                else:
+                    self._cancel_live_expiry()
+                    self.live_panel_open = True
+                    return dict(self.live_opened)
+            opened = await self.hass.async_add_executor_job(
+                open_bluetooth_live, console, controller)
+            self.live_session_id = opened["session_id"]
+            self.live_controller = controller
+            self.live_opened = dict(opened)
+            self.live_panel_open = True
+            return opened
+
+    def _cancel_live_expiry(self):
+        self.live_expiry_generation += 1
+        if self.live_expiry is not None:
+            self.live_expiry.cancel()
+            self.live_expiry = None
+
+    async def _close_live_locked(self):
+        token = self.live_session_id
+        if token is None:
+            return {"closed": True}
+        self._cancel_live_expiry()
+        try:
+            return await self.hass.async_add_executor_job(close_bluetooth_live, token)
+        finally:
+            self.live_session_id = None
+            self.live_controller = None
+            self.live_opened = None
+            self.live_panel_open = False
+
+    async def close_live(self, session_id):
+        async with self.live_lock:
+            if self.live_session_id is None:
+                return {"closed": True}
+            if session_id != self.live_session_id:
+                raise HostError("Controller session does not match this console")
+            return await self._close_live_locked()
+
+    async def press_live(self, session_id, button):
+        """Serialize panel input with Remote commands and session close."""
+        async with self.live_lock:
+            if self.unloading or session_id != self.live_session_id:
+                raise HostError("Controller session is no longer active")
+            self._cancel_live_expiry()
+            try:
+                return await self.hass.async_add_executor_job(
+                    press_bluetooth_live, session_id, button)
+            finally:
+                if not self.live_panel_open and self.live_session_id == session_id:
+                    self._schedule_live_expiry(session_id)
+
+    def _schedule_live_expiry(self, session_id):
+        self._cancel_live_expiry()
+        generation = self.live_expiry_generation
+
+        def expire():
+            if generation != self.live_expiry_generation:
+                return
+            self.live_expiry = None
+            self.hass.async_create_task(self._expire_live(session_id, generation))
+
+        # The Bluetooth worker restores the adapter after 3 s. Close this
+        # lightweight host session shortly after so another action can start
+        # a fresh cycle and a stale token cannot block pairing or power-on.
+        self.live_expiry = self.hass.loop.call_later(3.2, expire)
+
+    async def _expire_live(self, session_id, generation):
+        async with self.live_lock:
+            if (self.unloading or self.live_panel_open
+                    or self.live_session_id != session_id
+                    or self.live_expiry_generation != generation):
+                return
+            try:
+                await self._close_live_locked()
+            except HostError as exc:
+                LOGGER.warning("Controller session cleanup failed: %s", exc)
+
+    async def send_remote_commands(self, console, controller, buttons, repeats, delay):
+        """Reuse Remote calls during the Bluetooth idle window."""
+        async with self.live_lock:
+            if self.unloading:
+                raise HostError("PS5 Connect is unloading")
+            if self.live_session_id is not None:
+                if self.live_controller != controller:
+                    if self.live_panel_open:
+                        raise HostError("Close the active controller panel before changing identity")
+                    await self._close_live_locked()
+                elif self.live_panel_open:
+                    return await self._press_remote_commands(
+                        self.live_session_id, buttons, repeats, delay, persistent=True)
+                else:
+                    self._cancel_live_expiry()
+            if self.live_session_id is None:
+                opened = await self.hass.async_add_executor_job(
+                    open_bluetooth_live, console, controller)
+                self.live_session_id = opened["session_id"]
+                self.live_controller = controller
+                self.live_opened = dict(opened)
+                self.live_panel_open = False
+            return await self._press_remote_commands(
+                self.live_session_id, buttons, repeats, delay, persistent=False)
+
+    async def _press_remote_commands(self, session_id, buttons, repeats, delay, *, persistent):
+        try:
+            for _ in range(repeats):
+                for button in buttons:
+                    await self.hass.async_add_executor_job(
+                        press_bluetooth_live, session_id, button)
+                    if delay:
+                        await asyncio.sleep(delay)
+        finally:
+            if not persistent and self.live_session_id == session_id:
+                self._schedule_live_expiry(session_id)
 
     async def sync_artwork(self, ids):
         try:
@@ -102,13 +271,14 @@ class Coordinator(DataUpdateCoordinator):
             return self.library
 
     async def _async_update_data(self):
+        try:
+            host = await self.hass.async_add_executor_job(
+                require_host_console, self.config_entry.data["console"])
+            self.console_state = host.get("console_state", "unknown")
+        except HostError:
+            self.console_state = "unknown"
+
         if self.config_entry.options.get("setup_has_jailbreak") is False:
-            try:
-                host = await self.hass.async_add_executor_job(
-                    require_host_console, self.config_entry.data["console"])
-                self.console_state = host.get("console_state", "unknown")
-            except HostError:
-                self.console_state = "unknown"
             if monotonic() >= self.next_scan:
                 try:
                     await self.refresh_library()
@@ -123,6 +293,16 @@ class Coordinator(DataUpdateCoordinator):
         except EngineError as exc:
             self.next_scan = 0
             raise UpdateFailed(str(exc)) from exc
+        if monotonic() >= self.next_user_scan:
+            try:
+                profile_info = await self.engine.profile_info()
+                self.users = profile_users(profile_info)
+                uid = profile_info.get("uid")
+                self.foreground_uid = uid if isinstance(uid, int) else 0
+                self.next_user_scan = monotonic() + 300
+            except EngineError as exc:
+                LOGGER.debug("Could not refresh PS5 users: %s", exc)
+                self.next_user_scan = monotonic() + 60
         if (monotonic() >= self.release_status.next_check
                 and (self.release_task is None or self.release_task.done())):
             self.release_task = self.config_entry.async_create_background_task(
@@ -143,6 +323,7 @@ class Coordinator(DataUpdateCoordinator):
 async def async_setup(hass, config):
     await register_assets(hass)
     pairing_manager = PairingManager()
+    hass.data[DOMAIN] = {"pairing": pairing_manager, "lock": asyncio.Lock()}
 
     async def handle(call):
         entries = [entry for entry in hass.config_entries.async_entries(DOMAIN)
@@ -154,6 +335,8 @@ async def async_setup(hass, config):
         coordinator = entry.runtime_data
         engine = coordinator.engine
         name = call.service
+        if name == "recent_games":
+            return await coordinator.recent_games(call.context.user_id, call.data["titles"])
         if name == "controller_usb_status":
             return await hass.async_add_executor_job(controller_usb_status)
         if name == "prepare_controller_usb":
@@ -171,9 +354,7 @@ async def async_setup(hass, config):
                         entry, options={**entry.options, "setup_usb_controller": selected})
             return result
         if name in ("reset_setup", "restore_setup", "archive_controller", "import_lab_controller",
-                    "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest",
-                    "bluetooth_status", "verify_bluetooth", "start_bluetooth",
-                    "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live"):
+                    "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest"):
             try:
                 await hass.async_add_executor_job(
                     require_host_console, entry.data["console"])
@@ -689,21 +870,18 @@ async def async_setup(hass, config):
                             raise HomeAssistantError("Choose the controller type selected in equipment")
                         from .ava_wire import address
                         console_ip, _ = address(entry.data["console"])
-                        result = await hass.async_add_executor_job(
-                            open_bluetooth_live, console_ip, selected)
+                        result = await coordinator.open_live(console_ip, selected)
                         if result["type"] != details["type"]:
                             try:
-                                await hass.async_add_executor_job(
-                                    close_bluetooth_live, result["session_id"])
+                                await coordinator.close_live(result["session_id"])
                             except HostError:
                                 LOGGER.warning("Bluetooth session could not be closed after identity change")
                             raise HomeAssistantError("The controller identity changed during connection")
                         return result
                     if name == "press_bluetooth_live":
-                        return await hass.async_add_executor_job(
-                            press_bluetooth_live, call.data["session_id"], call.data["button"])
-                    return await hass.async_add_executor_job(
-                        close_bluetooth_live, call.data["session_id"])
+                        return await coordinator.press_live(
+                            call.data["session_id"], call.data["button"])
+                    return await coordinator.close_live(call.data["session_id"])
                 except HostError as exc:
                     raise HomeAssistantError(str(exc)) from exc
             if name in ("start_slow_scan", "slow_scan_status"):
@@ -742,15 +920,19 @@ async def async_setup(hass, config):
     names = ("check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status",
              "launch", "stop", "suspend", "resume", "power", "import_lab_controller",
-             "controller_usb_status", "prepare_controller_usb")
+             "controller_usb_status", "prepare_controller_usb", "recent_games")
+    hass.data[DOMAIN]["services"] = names
     required_response = {"check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status"}
     admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
-    required_response.update(("controller_usb_status", "prepare_controller_usb"))
+    required_response.update(("controller_usb_status", "prepare_controller_usb", "recent_games"))
     admin.update(("controller_usb_status", "prepare_controller_usb"))
     for name in names:
         fields = {vol.Optional("entry_id"): str}
-        if name == "operations":
+        if name == "recent_games":
+            fields[vol.Optional("titles", default=list)] = vol.All(
+                [vol.All(str, vol.Match(r"^[A-Z]{4}[0-9]{5}\Z"))], vol.Length(max=20))
+        elif name == "operations":
             fields[vol.Optional("prefix")] = str
         elif name == "power":
             fields[vol.Required("action")] = vol.In(
@@ -843,4 +1025,23 @@ async def async_setup_entry(hass, entry):
 
 
 async def async_unload_entry(hass, entry):
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    coordinator = entry.runtime_data
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    coordinator.unloading = True
+    # Drain writes and in-flight opens before a permanent removal can start.
+    async with coordinator.history_lock, coordinator.live_lock:
+        session_id = coordinator.live_session_id
+    if session_id:
+        try:
+            await coordinator.close_live(session_id)
+        except HostError:
+            LOGGER.warning("Could not confirm Bluetooth adapter restoration on unload")
+    return True
+
+
+async def async_remove_entry(hass, entry):
+    """Clean up only after an explicit removal, including disabled entries."""
+    runtime = hass.data.setdefault(DOMAIN, {})
+    async with runtime.setdefault("lock", asyncio.Lock()):
+        await remove_entry_data(hass, entry)

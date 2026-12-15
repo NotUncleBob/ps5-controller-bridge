@@ -1,18 +1,21 @@
 # PS5 Connect
 
-PS5 Connect reúne en un repositorio de desarrollo la app de Home Assistant, una integración AVA1 para PS5Upload y la base de `ps5-controller-bridge`. El [diseño de la fusión](docs/PS5_CONNECT_DESIGN.md) describe la experiencia buscada; esta versión aún no completa ese flujo.
+PS5 Connect reúne en un repositorio de desarrollo la app de Home Assistant, una integración AVA1 para PS5Upload y la base de `ps5-controller-bridge`.
 
 ## Estado comprobado · 15 de diciembre de 2026
 
 | Componente | Disponible ahora | Comprobación |
 | --- | --- | --- |
-| App de Home Assistant `local_ps5_connect` | Estado DDP, perfiles de Uso a distancia, escaneo gradual, encendido y pulsaciones Bluetooth con identidad guardada; archivo reversible de identidades | Versión 0.3.18 instalada en HAOS. Lectura por USB y guardado de un DualShock 4 comprobados con hardware real |
-| Integración `ps5_connect` | Conexión AVA1 a un ayudante PS5Upload ya activo, perfiles, catálogo, entidades y panel | Consulta de configuración verificada en HAOS. Los 4 perfiles, 92 títulos y 92 carátulas corresponden a una prueba anterior |
-| Panel PS5 Connect | Biblioteca y asistente con rutas de jailbreak y sin jailbreak, verificación Bluetooth, enchufes y pantalla final de configuración lista con prueba de encendido; diagnóstico separado de DDP y AVA1 | Sintaxis y flujo simulado comprobados; falta recorrido en HAOS con hardware real |
+| App de Home Assistant `local_ps5_connect` | Estado DDP, perfiles de Uso a distancia, escaneo gradual, encendido y pulsaciones Bluetooth con identidad guardada; archivo reversible de identidades | Versión 0.3.23 activa en HAOS; `/health` responde correctamente |
+| Integración `ps5_connect` | Dispositivo PS5, `remote`, `switch`, sensor de energía, entidad por título y perfil, catálogo y panel | Versión 0.3.31 cargada en HAOS. El envío Bluetooth evita DDP; el sensor DDP sigue independiente |
+| Automatizaciones y ayudas | Dos automatizaciones, cuatro scripts, dos escenas, `input_boolean` de modo de juego y `input_text` para ID del juego | Paquete `/config/packages/ps5_connect.yaml` cargado y validado |
+| Panel PS5 Connect | Biblioteca y asistente con rutas de jailbreak y sin jailbreak, verificación Bluetooth, enchufes, mando visual y diagnóstico separado de DDP y AVA1 | El recurso estático responde desde Core; no se hizo una prueba física del mando en esta instalación |
 | Cliente Remote Play `rp` | Registro local de perfil con PIN y código de acceso; listado de nombres sin claves; retirada y reinicio con copia privada verificada, más restauración | Compiló en la imagen 0.2.0 y pasó sus pruebas C. Emparejamiento guardado en HAOS. La apertura de sesión sigue pendiente |
-| Mando visual | Código local de cuatro botones y sesión Bluetooth en vivo con cola serial | Pruebas simuladas de apertura, dos pulsaciones y cierre; falta comprobar la reacción de la consola real |
+| Mando visual | Código local de cuatro botones y ciclos Bluetooth en vivo con cola serial | Implementado; falta probar las ventanas de 3 y 20 segundos con la consola real |
 
 La app de host informa `on`, `rest` o `unknown` según DDP; `unknown` no demuestra un apagado físico. El asistente local ahora verifica una identidad Bluetooth guardada, exige confirmar que el mando físico está apagado y puede encender desde apagado con esa identidad. Luego comprueba el estado DDP y confirma la sesión de Uso a distancia; en la ruta liberada abre la aplicación elegida e inicia PS5Upload. El código reutiliza el watchdog y el límite de sesiones de `ps5ctl`. Reconoce perfiles `controller.json`/`record.bin` y perfiles anteriores del puente `profile.json`/`bt-controller.bin` que tengan un registro válido. Falta verificar el encendido físico desde apagado. Al detectar un solo DualShock 4, el asistente lee sus datos por USB y guarda el perfil sin reemplazar otros mandos. Si el mando ya tiene registro Bluetooth, el asistente propone verificarlo. Si solo está guardado por USB, muestra el éxito de la lectura y avanza a Enchufe sin cambiar el mando elegido. Para verificar el encendido se requiere un registro Bluetooth compatible. La preparación por USB del DualSense sigue pendiente. La importación explícita de identidades anteriores desde `/homeassistant/ps5-bt-lab/mandos` está implementada con montaje de solo lectura y copia validada; falta probarla en HAOS. Las operaciones de retirada y reinicio conservan respaldos privados verificados y pueden restaurarse.
+
+En la comprobación final, la app estaba activa y el panel se servía, pero la PS5 `192.168.249.88` no respondió a ping ni a DDP y AVA1 expiró. Por eso Home Assistant tiene una entidad para el título y el perfil guardados en el alta, pero aún no puede enumerar el resto del catálogo y los usuarios; la integración los añadirá cuando vuelva a leer la consola. El sensor de energía usa `off` para “DDP sin respuesta” y expone `off_is_inferred: true`/`off_confirmed: false`; no confirma un apagado físico.
 
 El panel local consulta cada seis horas los metadatos de la última release estable de PS5Upload. Si hay una versión más nueva, muestra una sola tarjeta informativa con la versión de la consola y un enlace a las releases; cuando no hay tarjeta, el enlace queda alineado a la derecha bajo los controles de energía. La consulta no descarga ni instala un ELF.
 
@@ -22,7 +25,7 @@ En la ruta con jailbreak, el botón del perfil valida la cuenta, solicita el PIN
 
 El asistente avanza cuando la app confirma el registro o encuentra el perfil elegido entre los emparejamientos locales. **Probar sesión** permite comprobarlo por separado sin pulsar botones. El resultado se muestra en Diagnóstico. Un fallo conserva el emparejamiento y permite volver a probar. Si se edita el código de un perfil emparejado, el cliente lo guarda cuando la consola lo solicita y lo acepta.
 
-El mando en vivo pide confirmar que el mando físico está apagado, abre una sola sesión con la identidad verificada y envía cada pulsación con confirmación individual. Comprueba además que el tipo de mando coincide con la configuración y cierra la sesión si la identidad cambia durante la apertura. Cierra tras cinco segundos sin nuevas pulsaciones o veinte segundos en total. Comparte el bloqueo y la restauración del adaptador con verificación y encendido. Esta ruta se ha probado con procesos simulados, aún no con hardware.
+El mando en vivo pide confirmar que el mando físico está apagado y prepara una sesión con la identidad verificada. El adaptador conserva su dirección original hasta la primera pulsación; después mantiene la dirección del mando durante tres segundos desde la última pulsación, con un máximo de veinte segundos desde la primera. Al vencer el plazo restaura la dirección original; una pulsación posterior inicia un ciclo nuevo. Cada pulsación se confirma individualmente. Esta ruta aún no se ha probado con hardware.
 
 La prueba final del asistente pide apagar la consola y se habilita cuando DDP no la detecta encendida ni en reposo y existe un método de encendido configurado. La salida desde reposo se informa por separado y no marca como superada la prueba desde apagado.
 

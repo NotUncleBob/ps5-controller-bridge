@@ -7,7 +7,7 @@ Modes:
     verify       connect, authenticate, open the encrypted HID channel; no buttons
     cross        one ✕ once the console accepts input
     sequence     a button sequence (--sequence), refused before connecting if it does not fit the input window
-    interactive  accept single button commands on stdin for up to 20 s, closing after 5 s idle
+    interactive  accept single button commands on stdin for up to 20 s, closing after 3 s idle
     early-cross  connect, wait until the console accepts input, poll DDP (--console-ip) and press ✕ the moment it
                  answers "200" (the "wasn't turned off properly" notice is already up then); --dry-run: no press
 
@@ -296,16 +296,7 @@ async def session(ctx):
         dev.pairing_config_factory = lambda _: PairingConfig(
             sc=False, mitm=False, bonding=False, delegate=NoNewPairing(io_capability=PairingDelegate.NO_OUTPUT_NO_INPUT))
         await asyncio.wait_for(dev.power_on(), 20)
-        if bytes(dev.public_address.address_bytes) != mac_bytes_le(ctx.original):
-            raise AdapterError('the adapter does not have the address it had before the session')
-        try:
-            await dev.host.send_command(hci.HCI_Command(mac_bytes_le(ctx.pad), op_code=0xfc01))
-        except Exception as exc:  # noqa: BLE001
-            raise AdapterError(f'this adapter cannot take another address (vendor command 0xFC01): {exc}') from exc
-        await asyncio.wait_for(dev.power_on(), 20)
-        if bytes(dev.public_address.address_bytes) != mac_bytes_le(ctx.pad):
-            raise AdapterError('the adapter did not take the controller address')
-        out(stage='controller_identity_active', address=ctx.pad)
+        await switch_to_controller_address(dev, hci, ctx.original, ctx.pad)
 
         original_send = dev.host.send_command
 
@@ -402,18 +393,18 @@ async def run_mode(pad, ctx):
         reader = asyncio.StreamReader(limit=512)
         protocol = asyncio.StreamReaderProtocol(reader)
         transport, _ = await loop.connect_read_pipe(lambda: protocol, sys.stdin.buffer)
-        start = last = time.monotonic()
         budget = min(20.0, ctx.budget - 1)
         out(stage='interactive_ready', remaining_seconds=round(budget, 1))
         pending = asyncio.create_task(reader.readline())
+        start = last = None
         reason = 'closed'
         try:
             while True:
                 now = time.monotonic()
-                if now - start >= budget:
+                if start is not None and now - start >= budget:
                     reason = 'time_limit'
                     break
-                if now - last >= 5:
+                if last is not None and now - last >= 3:
                     reason = 'idle_limit'
                     break
                 done, _ = await asyncio.wait((pending,), timeout=.05)
@@ -440,10 +431,20 @@ async def run_mode(pad, ctx):
                         type(request_id) is not int or not 1 <= request_id <= 1000):
                     out(stage='button_rejected', id=request_id, error='Invalid button')
                     continue
+                cycle_started = start is None
+                if cycle_started:
+                    start = time.monotonic()
+                elif time.monotonic() - start + 0.35 >= budget:
+                    reason = 'time_limit'
+                    break
                 await pad.press(button, 100, start, budget)
                 last = time.monotonic()
+                idle_remaining = max(0, 3.0 - (time.monotonic() - last))
                 out(stage='button_sent', id=request_id, button=button,
-                    remaining_seconds=round(max(0, budget - (last - start)), 1))
+                    cycle_started=cycle_started,
+                    remaining_seconds=round(max(0, budget - (last - start)), 3),
+                    idle_seconds=3,
+                    idle_remaining_seconds=round(idle_remaining, 3))
         finally:
             pending.cancel()
             await asyncio.gather(pending, return_exceptions=True)
@@ -485,6 +486,21 @@ async def run_mode(pad, ctx):
 
 class Context:
     pass
+
+
+async def switch_to_controller_address(dev, hci, original_address, controller_address):
+    """Change the active public address and confirm Bumble reads back the controller identity."""
+    if bytes(dev.public_address.address_bytes) != mac_bytes_le(original_address):
+        raise AdapterError('the adapter does not have the address it had before the session')
+    try:
+        await dev.host.send_command(
+            hci.HCI_Command(mac_bytes_le(controller_address), op_code=0xfc01))
+    except Exception as exc:  # noqa: BLE001
+        raise AdapterError(f'this adapter cannot take another address (vendor command 0xFC01): {exc}') from exc
+    await asyncio.wait_for(dev.power_on(), 20)
+    if bytes(dev.public_address.address_bytes) != mac_bytes_le(controller_address):
+        raise AdapterError('the adapter did not take the controller address')
+    out(stage='controller_identity_active', address=controller_address)
 
 
 def build_context(args):

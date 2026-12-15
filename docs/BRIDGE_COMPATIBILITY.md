@@ -20,4 +20,4 @@ Ambos caminos validan el tipo de mando, la dirección y los informes antes de re
 5. Hacer una verificación neutral con una identidad real cuyo respaldo ya esté validado y confirmar la restauración del adaptador.
 6. Solo después, probar varias pulsaciones con observación de la consola. La aceptación del comando por la API no basta.
 
-El runtime actual de PS5 Control y el puente base aceptan secuencias finitas y cierran la conexión. Una sesión interactiva de 5 segundos inactivos y 20 segundos de vida total requiere un adaptador de sesión nuevo alrededor de sus primitivas, con una prueba de hardware que confirme entrada repetida y cierre correcto. No se modificará el núcleo del puente para obtenerla.
+El runtime actual de PS5 Control y el puente base aceptan secuencias finitas y cierran la conexión. El mando en vivo implementa ciclos interactivos con 3 segundos de inactividad y 20 segundos máximos desde la primera pulsación, alrededor de esas primitivas. Falta una prueba de hardware que confirme entrada repetida y restauración correcta. No se modificará el núcleo del puente para obtenerla.

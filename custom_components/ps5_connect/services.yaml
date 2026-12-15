@@ -13,6 +13,20 @@ start_ps5upload:
 list_games:
   name: List games
   description: Read installed titles and completeness flags.
+recent_games:
+  name: Recent games
+  description: Get or update the latest 20 title IDs for the signed-in user on this console.
+  fields:
+    entry_id:
+      name: PS5 Connect entry
+      selector:
+        config_entry:
+          integration: ps5_connect
+    titles:
+      name: Recent title IDs
+      selector:
+        text:
+          multiple: true
 start_slow_scan:
   name: Scan titles through Remote Play
   description: For setups without jailbreak, scan each title through the paired local Remote Play profile. Administrator only.
@@ -59,8 +73,8 @@ start_bluetooth:
   name: Turn on the console with Bluetooth
   description: Use the verified controller identity to wake the configured console and wait for its response. Administrator only.
 open_bluetooth_live:
-  name: Open controller session
-  description: With the real controller off, open a short Bluetooth session using the verified identity. Administrator only.
+  name: Prepare controller session
+  description: With the real controller off, prepare a button session using the verified identity. The adapter keeps its original address until the first button. Administrator only.
   fields:
     confirmed:
       name: Physical controller is off
@@ -69,7 +83,7 @@ open_bluetooth_live:
         boolean:
 press_bluetooth_live:
   name: Press controller button
-  description: Send one button in the current controller session. Administrator only.
+  description: Send one button. Keep the controller Bluetooth address for three seconds after the latest press, up to twenty seconds per cycle, then restore the adapter. Administrator only.
   fields:
     session_id:
       name: Session ID

@@ -1,4 +1,4 @@
-// Same-origin thumbnail cache. Keep decoded covers small enough for mobile browsers.
+// Keep thumbnails in memory. A disconnected browser cannot receive a purge.
 const COVER_TTL = 90 * 86400000;
 const APP_PRIORITY = ["webkit autoloader","wokob","youtube","y2jb"];
 function appRank(name){
@@ -11,32 +11,58 @@ const PS5_SWITCH = /(?:^|[^\p{L}\p{N}])(?:ps[\s_.-]*5(?:[\s_.-]*(?:pro|slim))?|p
 const artwork = new Map();
 const jobs = [];
 let active = 0;
-let database;
-function coverDatabase() {
-  if (!database) database = new Promise((resolve, reject) => {
-    const request = indexedDB.open("ps5-connect-art-v1", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore("covers");
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = request.onblocked = () => reject(new Error("Storage unavailable"));
-  });
-  return database;
-}
-async function cachedCover(key, value) {
-  const db = await coverDatabase();
-  return new Promise((resolve, reject) => {
-    const tx=db.transaction("covers",value?"readwrite":"readonly");
-    const store=tx.objectStore("covers");
-    const req=value?store.put(value,key):store.get(key);
-    tx.oncomplete=()=>resolve(req.result);
-    tx.onabort=tx.onerror=()=>reject(tx.error);
-  });
-}
-async function thumbnail(key) {
-  let cached;
-  try { cached=await cachedCover(key); } catch {}
-  if(cached?.expires>Date.now() && cached.blob instanceof Blob)return cached;
+const recentPrefix="ps5_connect.recent.";
+function legacyTitles(entry){
   try {
-    const response=await fetch(key,{cache:"no-cache",signal:AbortSignal.timeout(20000)});
+    const ids=JSON.parse(localStorage.getItem(recentPrefix+entry));
+    if(Array.isArray(ids))return ids.filter(id=>typeof id==="string" &&
+      /^[A-Z]{4}\d{5}$/.test(id)).slice(0,20);
+  } catch {}
+  return [];
+}
+function forgetLegacy(entry){
+  try {localStorage.removeItem(recentPrefix+entry);} catch {}
+}
+// Older panels persisted a shared IndexedDB cache. New panels use blob URLs.
+try { indexedDB.deleteDatabase("ps5-connect-art-v1"); } catch {}
+function releaseCovers(){
+  for(const item of artwork.values())if(item.url)URL.revokeObjectURL(item.url);
+  artwork.clear();
+  for(const job of jobs.splice(0))job.reject(new Error("Panel closed"));
+}
+// HA sends a complete snapshot on connection/reconnection and incremental
+// changes thereafter. An unload or a disabled entry is still in the snapshot.
+async function watchRemoval({conn}){
+  const entries=new Set();
+  let unsubscribe;
+  unsubscribe=await conn.subscribeMessage(changes=>{
+    const snapshot=changes.length===0||changes[0].type===null;
+    if(snapshot)entries.clear();
+    for(const {type,entry} of changes){
+      if(entry.domain!=="ps5_connect")continue;
+      if(type==="removed"){
+        entries.delete(entry.entry_id);
+        forgetLegacy(entry.entry_id);
+      }else entries.add(entry.entry_id);
+    }
+    if(snapshot||!entries.size){
+      try {
+        for(const key of Object.keys(localStorage)){
+          if(key.startsWith(recentPrefix)&&!entries.has(key.slice(recentPrefix.length)))
+            localStorage.removeItem(key);
+        }
+      } catch {}
+    }
+    if(!entries.size){
+      releaseCovers();
+      void unsubscribe?.();
+    }
+  },{type:"config_entries/subscribe",type_filter:["hub"]});
+}
+globalThis.hassConnection?.then(watchRemoval).catch(()=>{});
+
+async function thumbnail(key) {
+    const response=await fetch(key,{cache:"no-store",signal:AbortSignal.timeout(20000)});
     if(!response.ok)throw new Error("Missing artwork");
     const original=await response.blob();
     const input=URL.createObjectURL(original);
@@ -57,31 +83,29 @@ async function thumbnail(key) {
         canvas.width=canvas.height=1;
       }
     } finally {URL.revokeObjectURL(input);}
-    const result={blob,expires:Date.now()+COVER_TTL};
-    try {await cachedCover(key,result);} catch {}
-    return result;
-  } catch(error) {
-    if(cached?.blob)return {...cached,expires:Date.now()+60000};
-    throw error;
-  }
+    return {blob,expires:Date.now()+COVER_TTL};
 }
 function processCovers(){
   while(active<4 && jobs.length){
-    const {key,resolve,reject}=jobs.shift();
+    const {key,resolve,reject,item}=jobs.shift();
     active++;
     thumbnail(key).then(({blob,expires})=>{
-      const entry=artwork.get(key);
-      entry.expires=expires;
-      entry.url=URL.createObjectURL(blob);
-      resolve(entry.url);
-    }).catch(err=>{artwork.delete(key);reject(err)}).finally(()=>{active--;processCovers()});
+      if(artwork.get(key)!==item)throw new Error("Panel closed");
+      item.expires=expires;
+      item.url=URL.createObjectURL(blob);
+      resolve(item.url);
+    }).catch(err=>{
+      if(artwork.get(key)===item)artwork.delete(key);
+      reject(err);
+    }).finally(()=>{active--;processCovers()});
   }
 }
 function coverUrl(key) {
   let item=artwork.get(key);
   if(item?.expires>Date.now())return item.promise;
   if(item?.url)URL.revokeObjectURL(item.url);
-  item={expires:Infinity,promise:new Promise((resolve,reject)=>jobs.push({key,resolve,reject}))};
+  item={expires:Infinity};
+  item.promise=new Promise((resolve,reject)=>jobs.push({key,resolve,reject,item}));
   artwork.set(key,item);
   processCovers();
   return item.promise;
@@ -1922,6 +1946,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     clearInterval(this.profileTimer);this.profileTimer=null;
     clearInterval(this.powerTimer);this.powerTimer=null;
     void this.closeLivePad();
+    this.history=[];
+    this.historyKey=null;
+    this.last=null;
+    this.gridKey=null;
   }
   node(tag, text, cls="") {
     const e = document.createElement(tag); e.className=cls; e.textContent=text; return e;
@@ -1973,22 +2001,14 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       if(m)this.games.set(m[2],m[1]);
     }
     this.ids=this.online?[...new Set((p.attributes.media_title||"").match(/\b[A-Z]{4}\d{5}\b/g)||[])]:[];
-    let history = [];
-    const key = "ps5_connect.recent." + this.cfg.entry;
-    try {history = JSON.parse(localStorage.getItem(key)||"[]")} catch {}
-    if (!Array.isArray(history)) history=[];
-    this.history=[...new Set([...this.ids,...(r?.state||"").split(","),...history])]
-      .filter(id=>this.games.has(id)).slice(0,20);
-    if(this.online && this.history.length){
-      try {localStorage.setItem(key, JSON.stringify(this.history))} catch {}
-    }
+    this.updateHistory(r?.state);
     if (this.pendingTitle && (!this.online || !this.games.has(this.pendingTitle))) {
       this.q('dialog[aria-label="PS5 Connect"]').close();
       this.pendingTitle=null;
     }
     this.renderPower();
     const live=this.q(".live"); live.replaceChildren();
-    if(!this.ids.length)live.append(this.node("p",this.online?"No hay aplicaciones abiertas.":"La PS5 no responde. Los controles están desactivados.","muted"));
+    if(!this.ids.length)live.append(this.node("p",this.online?"No hay aplicaciones abiertas.":"PS5Upload no está conectado. Las acciones de juegos no están disponibles.","muted"));
     for(const id of this.ids){
       const a=this.node("article",""), info=this.node("div",""), controls=this.node("div","","actions");
       info.append(this.node("small",id),this.node("h3",this.games.get(id)||id));
@@ -2002,6 +2022,29 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     }
     const gridKey=JSON.stringify([this.online,p?.attributes.source_list,this.ids,this.history,s?.attributes.incomplete,s?.attributes.registered_unavailable,s?.attributes.cover_revision,s?.attributes.launchable_title_ids]);
     if (this.gridKey!==gridKey) {this.gridKey=gridKey;this.grid();}
+  }
+  updateHistory(recent){
+    const entry=this.cfg.entry, owner=JSON.stringify([entry,this.ha.user?.id]);
+    if(this.historyOwner!==owner){
+      this.historyOwner=owner;
+      this.historyKey=null;
+      this.history=legacyTitles(entry);
+    }
+    const active=[...this.ids,...(recent||"").split(",")].filter(id=>this.games.has(id));
+    this.history=[...new Set([...active,...this.history])].slice(0,20);
+    const key=JSON.stringify([owner,active]);
+    if(this.historyKey===key||!entry)return;
+    this.historyKey=key;
+    const titles=[...new Set([...active,...legacyTitles(entry)])].slice(0,20);
+    this.ha.callService("ps5_connect","recent_games",{entry_id:entry,titles},
+      undefined,true,true).then(response=>{
+        if(this.historyKey!==key)return;
+        const saved=this.serviceResult(response)?.titles;
+        if(!Array.isArray(saved))throw new Error("Recent games unavailable");
+        forgetLegacy(entry);
+        this.history=saved;
+        if(this.recent && this.isConnected)this.grid();
+      }).catch(()=>{if(this.historyKey===key)this.historyKey=null;});
   }
   renderRelease(attributes){
     const update=this.online&&attributes.update_available===true&&
@@ -2149,7 +2192,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
           note.textContent="Código local: "+event.detail.value.length+" de 4 botones. Todavía no se guarda en Home Assistant.";
         });
       }else{
-        pad.labels={liveHint:"Cada toque envía una pulsación. La sesión se cierra tras cinco segundos sin usarla."};
+        pad.labels={liveHint:"Cada pulsación cambia temporalmente la dirección Bluetooth del adaptador."};
         pad.state="disconnected";
         pad.setAttribute("disabled","");
         pad.addEventListener("ps5-button-press",event=>{
@@ -2160,9 +2203,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       pad.addEventListener("ps5-pad-close",()=>dialog.close());
       if(code)dialog.replaceChildren(note,pad);
       else{
-        note.textContent="Apaga el mando físico antes de conectar. La sesión se cerrará automáticamente.";
+        note.textContent="Apaga el mando físico antes de preparar el mando visual.";
         const actions=this.node("div","","actions");
-        const connect=this.button("Ya apagué el mando · Conectar",()=>this.openLivePad(pad,note,connect),"primary");
+        const connect=this.button("Ya apagué el mando · Preparar",()=>this.openLivePad(pad,note,connect),"primary");
         connect.disabled=!this.ha?.user?.is_admin;
         if(connect.disabled)note.textContent="Solo una persona administradora puede conectar el mando.";
         actions.append(connect);
@@ -2175,15 +2218,14 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   }
   async openLivePad(pad,note,button){
     if(button.disabled||!this.ha?.user?.is_admin)return;
+    clearInterval(this.livePadTimer);this.livePadTimer=null;
     button.disabled=true;pad.state="connecting";
-    note.textContent="Conectando el mando a la consola…";
+    note.textContent="Preparando el mando…";
     try{
       const answer=await this.ha.callService("ps5_connect","open_bluetooth_live",
         {entry_id:this.cfg.entry,confirmed:true},undefined,true,true);
       const result=this.serviceResult(answer);
-      if(!/^[0-9a-f]{32}$/.test(result?.session_id||"")||
-        !Number.isFinite(result.remaining_seconds)||result.remaining_seconds<=0||
-        result.remaining_seconds>20)throw new Error("Sesión sin verificar");
+      if(!/^[0-9a-f]{32}$/.test(result?.session_id||""))throw new Error("Sesión sin verificar");
       if(!this.q("#pad-dialog").open){
         this.livePadSession=result.session_id;
         await this.closeLivePad();
@@ -2191,24 +2233,15 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       }
       this.livePadSession=result.session_id;
       this.livePadQueue=[];
-      this.livePadLastActivity=Date.now();
-      this.livePadEnd=Date.now()+result.remaining_seconds*1000;
+      this.livePadEnd=0;
+      this.livePadIdleEnd=0;
+      pad.setAttribute("remaining-seconds","0");
       pad.removeAttribute("disabled");pad.state="ready";
-      note.textContent="Mando conectado. Toca un botón para enviarlo.";
+      note.textContent="Mando listo. Toca un botón para iniciar el ciclo Bluetooth.";
       button.hidden=true;
-      this.livePadTimer=setInterval(()=>{
-        const remaining=Math.max(0,(this.livePadEnd-Date.now())/1000);
-        pad.setAttribute("remaining-seconds",String(remaining));
-        if(remaining<=0||Date.now()-this.livePadLastActivity>=5000){
-          pad.setAttribute("disabled","");pad.state="disconnected";
-          note.textContent="La sesión terminó. Apaga el mando físico y vuelve a conectar si necesitas más botones.";
-          button.hidden=false;
-          void this.closeLivePad();
-        }
-      },250);
     }catch{
       pad.state="error";
-      note.textContent="No se pudo conectar. Verifica la identidad Bluetooth, apaga el mando físico y vuelve a intentarlo.";
+      note.textContent="No se pudo preparar. Verifica la identidad Bluetooth, apaga el mando físico y vuelve a intentarlo.";
     }finally{button.disabled=false;}
   }
   queueLiveButton(pad,note,button){
@@ -2217,7 +2250,6 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       note.textContent="Espera a que terminen las pulsaciones anteriores.";
       return;
     }
-    this.livePadLastActivity=Date.now();
     this.livePadQueue.push(button);
     this.startLiveDrain(pad,note);
   }
@@ -2236,11 +2268,20 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         const answer=await this.ha.callService("ps5_connect","press_bluetooth_live",
           {entry_id:this.cfg.entry,session_id,button},undefined,true,true);
         const result=this.serviceResult(answer);
-        if(result?.sent!==true||result.button!==button)throw new Error("Pulsación sin confirmar");
+        if(result?.sent!==true||result.button!==button||
+          typeof result.cycle_started!=="boolean"||result.idle_seconds!==3||
+          !Number.isFinite(result.idle_remaining_seconds)||result.idle_remaining_seconds<0||
+          result.idle_remaining_seconds>3||
+          !Number.isFinite(result.remaining_seconds)||result.remaining_seconds<0||
+          result.remaining_seconds>20)throw new Error("Pulsación sin confirmar");
         if(this.livePadSession!==session_id)return;
         note.textContent="Pulsación enviada: "+(pad.labels?.buttons?.[button]||button)+".";
-        this.livePadLastActivity=Date.now();
-        this.livePadEnd=Date.now()+Math.min(20,Number(result.remaining_seconds)||0)*1000;
+        const now=Date.now();
+        if(result.cycle_started||!this.livePadEnd||now>=this.livePadEnd){
+          this.livePadEnd=now+Math.min(20,Math.max(0,Number(result.remaining_seconds)))*1000;
+        }
+        this.livePadIdleEnd=now+result.idle_remaining_seconds*1000;
+        this.startLivePadExpiry(pad,note);
         pad.state="ready";
       }catch{
         this.livePadQueue=[];
@@ -2251,9 +2292,27 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       }
     }
   }
+  startLivePadExpiry(pad,note){
+    clearInterval(this.livePadTimer);
+    this.livePadTimer=setInterval(()=>{
+      const now=Date.now(),expires=Math.min(this.livePadEnd,this.livePadIdleEnd);
+      const remaining=Math.max(0,(expires-now)/1000);
+      pad.setAttribute("remaining-seconds",String(remaining));
+      if(remaining<=0){
+        clearInterval(this.livePadTimer);this.livePadTimer=null;
+        this.livePadEnd=0;this.livePadIdleEnd=0;
+        pad.setAttribute("remaining-seconds","0");
+        if(this.livePadSession){
+          pad.state="ready";
+          note.textContent="Adaptador restaurado. Toca otro botón para iniciar un nuevo ciclo.";
+        }
+      }
+    },100);
+  }
   async closeLivePad(){
     clearInterval(this.livePadTimer);this.livePadTimer=null;
     this.livePadQueue=[];
+    this.livePadEnd=0;this.livePadIdleEnd=0;
     const session_id=this.livePadSession;
     this.livePadSession=null;
     if(!session_id||!this.ha||!this.cfg)return;

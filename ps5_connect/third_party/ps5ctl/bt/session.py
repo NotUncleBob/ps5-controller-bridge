@@ -108,13 +108,15 @@ def run(data, controller, mode, console_bt, *, console_ip='', adapter=0, sequenc
     return summary
 
 
-def open_interactive(data, controller, console_bt, *, adapter=0, max_wait=40.0):
+def open_interactive(data, controller, console_bt, *, adapter=0, max_wait=40.0,
+                     rate_limit=True):
     """Start a bounded input session; the caller owns its stdin and stdout pipes."""
-    wait = wait_needed(data)
-    if wait > max_wait:
-        raise SessionRefused(f'Bluetooth rate limit: next session allowed in {wait:.0f} s')
-    if wait:
-        time.sleep(wait)
+    if rate_limit:
+        wait = wait_needed(data)
+        if wait > max_wait:
+            raise SessionRefused(f'Bluetooth rate limit: next session allowed in {wait:.0f} s')
+        if wait:
+            time.sleep(wait)
     if busy(data):
         raise SessionRefused('another Bluetooth session is running')
     health = Adapter(data, adapter).health()
@@ -123,6 +125,7 @@ def open_interactive(data, controller, console_bt, *, adapter=0, max_wait=40.0):
     command = [sys.executable, '-m', 'ps5ctl.bt.emulate', 'interactive', '--data', str(data),
                '--controller', controller, '--console-bt', console_bt, '--adapter', str(adapter)]
     env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
-    _note(data)
+    if rate_limit:
+        _note(data)
     return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env)

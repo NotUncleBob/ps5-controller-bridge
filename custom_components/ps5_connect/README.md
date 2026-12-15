@@ -10,7 +10,18 @@ Los módulos ava_client.py, ava_wire.py, ava_crypto.py, covers.py, profiles.py y
 
 ## Estado de instalación
 
-La integración 0.3.10 está cargada en HAOS. La consulta inicial del asistente detectó la PS5 encendida. Falta verificar el recorrido completo. El asistente admite las rutas con y sin jailbreak: en la primera usa PS5Upload para perfiles y catálogo; en la segunda conserva el escaneo gradual por Uso a distancia y permite abrir los títulos cuya lectura fue confirmada. La app local verifica una identidad Bluetooth ya guardada y el botón Encender comprueba encendido y Uso a distancia. En la ruta liberada abre además la aplicación elegida e inicia PS5Upload. El mando visual para pulsaciones libres está pendiente de validación con hardware real.
+La integración 0.3.31 incluye la limpieza al eliminar una entrada y reutiliza la sesión Bluetooth entre llamadas rápidas a `remote.send_command`. El envío de botones Bluetooth no consulta DDP; el sensor de estado conserva su sondeo DDP independiente. Las acciones de juegos en el panel requieren PS5Upload, pero no bloquean el mando Bluetooth. La app `local_ps5_connect` 0.3.23 está activa. La PS5 no respondió a ping/DDP y AVA1 expiró durante la comprobación del catálogo. Los demás títulos y usuarios aparecerán cuando la API vuelva a responder. El sensor de energía indica `off` por ausencia de respuesta, con `off_is_inferred: true` y `off_confirmed: false`. El mando visual y el envío de botones siguen pendientes de validación con hardware real.
+
+## Desinstalación
+
+En **Ajustes → Dispositivos y servicios → PS5 Connect**, eliminar una entrada activa la limpieza permanente. Deshabilitarla, recargarla o reiniciar Home Assistant conserva los datos.
+
+- Cada consola pierde su selección de enchufe, sus copias privadas del asistente, sus juegos recientes, sus tarjetas y sus entidades. Se solicita a Recorder que purgue el historial de las entidades propias. El enchufe y las integraciones de terceros se conservan.
+- Al quitar la última consola se eliminan también el recurso JavaScript, las carátulas, los registros huérfanos de PS5 Connect, las copias privadas anteriores y los archivos distribuidos de la integración. El Supervisor desinstala `local_ps5_connect` junto con sus identidades, credenciales y catálogo. Una app asociada a otra consola requiere revisión.
+- Los tableros generados se eliminan con su acceso lateral. En un tablero con otros contenidos se retiran las tarjetas de PS5 Connect. El paquete `packages/ps5_connect.yaml` y sus diez entidades se retiran si coincide con la versión distribuida. Si fue modificado o falla un paso, Home Assistant muestra un aviso.
+- Cada navegador que cargue esta versión puede retirar los datos antiguos de ese origen. Los recientes pasan al almacenamiento privado de la entrada por usuario de Home Assistant. Un navegador que permanezca desconectado con la versión anterior queda fuera del alcance del servidor.
+
+Para volver a instalar tras eliminar la última entrada, vuelve a copiar el componente, instala la app y reinicia Core. Los respaldos generales de Home Assistant, las copias de despliegue en `/backup`, las fuentes locales de la app en `/addons` y los registros del sistema tienen un ciclo independiente.
 
 Cuando Home Assistant conserva una identidad de `ps5-bt-lab`, el asistente ofrece importarla explícitamente desde el montaje de solo lectura de la app local. La copia se valida y el original permanece intacto; después se verifica Bluetooth con el mando físico apagado.
 
@@ -18,4 +29,4 @@ La instalación nueva debe verificar en HAOS: entrada AVA1, catálogo, perfiles,
 
 Las portadas nuevas usarán /config/www/ps5_connect. La carpeta previa /config/www/ps5 no se toca ni se borra.
 
-No se ejecutó ninguna instalación ni cambio en HA desde esta carpeta.
+La app, la integración y el paquete de automatizaciones se instalaron desde este árbol de desarrollo el 15 de diciembre de 2026. Se conservaron respaldos en `/backup` de HAOS.
