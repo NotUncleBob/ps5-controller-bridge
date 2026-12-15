@@ -7,7 +7,7 @@ from zlib import crc32
 from struct import unpack_from
 import re
 
-from .ava_wire import APP_ROOTS, RpcError
+from .ava_wire import APP_ROOTS, MAX_COVER_CHUNKS, RpcError
 
 
 def valid_png(data):
@@ -50,7 +50,7 @@ async def fetch_icon(session, tid):
     for root in APP_ROOTS:
         data = bytearray()
         try:
-            for _ in range(80):
+            for _ in range(MAX_COVER_CHUNKS):
                 chunk, eof = await session.rpc(38, (root, tid, len(data)))
                 data.extend(chunk)
                 if eof or not chunk:

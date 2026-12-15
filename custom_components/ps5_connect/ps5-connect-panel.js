@@ -243,7 +243,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(ha.user?.is_admin){
       const start=this.button("Encender",()=>this.startConsole(),"primary");
       start.disabled=!startState||startState.state==="unavailable"||this.busy;
-      if(!this.cfg.start_button)start.title="Requiere el botón Encender de PS5 Control para esta consola.";
+      if(!this.cfg.start_button)start.title="El encendido estará disponible cuando se configure un método de inicio en PS5 Connect.";
       power.append(start);
     }
     if(ha.user?.is_admin && s?.attributes.console_power){
@@ -443,9 +443,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     try{
       msg.textContent="Iniciando secuencia de encendido…";
       await this.ha.callService("button","press",{entity_id:this.cfg.start_button});
-      msg.textContent="Encender · solicitud enviada. Comprueba el progreso de PS5 Control.";
+      msg.textContent="Encender · solicitud enviada. Comprueba el estado de la consola.";
     }catch{
-      msg.textContent="No se pudo iniciar el encendido. Comprueba PS5 Control antes de repetir.";
+      msg.textContent="No se pudo iniciar el encendido. Comprueba el estado de PS5 Connect antes de repetir.";
     }finally{this.busy=false;}
   }
   confirmPower(action,label){

@@ -17,6 +17,10 @@ from .ava_crypto import Noise, PairProof, digest, nonce
 
 END = bytes(2)
 MAX_BODY = 65536
+FILE_CHUNK = 57344
+MAX_COVER_CHUNKS = 80
+MAX_COVER_OFFSET = (MAX_COVER_CHUNKS - 1) * FILE_CHUNK
+MAX_AVATAR_OFFSET = 524288
 APP_ROOTS = ("/user/appmeta", "/user/app", "/mnt/ext0/user/app", "/mnt/ext1/user/app")
 AVATAR_PATH = re.compile(
     r"/system_data/priv/cache/profile/0x[0-9A-F]{8}/(?:avatar|picture)\.png\Z"
@@ -242,15 +246,17 @@ class Session:
                         if not isinstance(avatar_path, str) or not AVATAR_PATH.fullmatch(avatar_path):
                             raise EngineError("Invalid avatar request")
                         path = avatar_path.encode()
+                        max_offset = MAX_AVATAR_OFFSET
                     else:
                         root, tid, offset = args
                         if root not in APP_ROOTS or not re.fullmatch("[A-Z]{4}[0-9]{5}", tid):
                             raise EngineError("Invalid cover request")
                         suffix = "icon0.png" if root == APP_ROOTS[0] else "sce_sys/icon0.png"
                         path = f"{root}/{tid}/{suffix}".encode()
-                    if not isinstance(offset, int) or offset < 0 or offset > 524288:
+                        max_offset = MAX_COVER_OFFSET
+                    if not isinstance(offset, int) or offset < 0 or offset > max_offset:
                         raise EngineError("Invalid file offset")
-                    payload = pack("<H", len(path)) + path + pack("<QIIH", offset, 57344, 0, 0)
+                    payload = pack("<H", len(path)) + path + pack("<QIIH", offset, FILE_CHUNK, 0, 0)
                 if method == 33:
                     root, offset = args
                     if root not in APP_ROOTS:

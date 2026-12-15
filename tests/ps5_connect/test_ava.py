@@ -2,6 +2,7 @@
 
 import base64
 from pathlib import Path
+from struct import pack
 import sys
 import types
 import unittest
@@ -15,7 +16,9 @@ sys.modules[package.__name__] = package
 
 from connect_under_test.api import EngineError
 from connect_under_test.ava_client import AvaClient, library
-from connect_under_test.ava_wire import APP_ROOTS, Reader, RpcError, header
+from connect_under_test.ava_wire import (
+    APP_ROOTS, END, MAX_COVER_OFFSET, Reader, RpcError, Session, blob, header,
+)
 from connect_under_test.catalog import retain_titles
 from connect_under_test.profiles import account_forms, activate_user, profile_users
 
@@ -144,6 +147,33 @@ class WireTests(unittest.TestCase):
                          "41310901070000002c0100005ca69f73")
         with self.assertRaises(ValueError):
             Reader(bytes(3)).end()
+
+
+class CoverOffsetTests(unittest.IsolatedAsyncioTestCase):
+    async def test_large_cover_can_be_read_with_bounded_offset(self):
+        session = Session("console.local", bytes(32))
+        session.paired = True
+        data = blob(b"") + b"\x01" + END
+        session.request = AsyncMock(return_value=Reader(pack("<H", 0) + blob(data) + END))
+        self.assertEqual(
+            await session.rpc(38, (APP_ROOTS[0], "PPSA00001", 600000)),
+            (b"", True),
+        )
+        session.request.assert_awaited_once()
+
+    async def test_avatar_and_cover_offsets_remain_bounded(self):
+        session = Session("console.local", bytes(32))
+        session.paired = True
+        session.request = AsyncMock()
+        with self.assertRaisesRegex(EngineError, "Invalid file offset"):
+            await session.rpc(38, (
+                "/system_data/priv/cache/profile/0xAABBCCDD/avatar.png", 600000,
+            ))
+        with self.assertRaisesRegex(EngineError, "Invalid file offset"):
+            await session.rpc(38, (
+                APP_ROOTS[0], "PPSA00001", MAX_COVER_OFFSET + 1,
+            ))
+        session.request.assert_not_awaited()
 
 
 if __name__ == "__main__":
