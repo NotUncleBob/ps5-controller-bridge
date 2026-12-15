@@ -1,6 +1,6 @@
 # PS5 Connect app: estado y descubrimiento
 
-Versión de desarrollo 0.3.12. Esta app ofrece estado DDP, perfiles de Uso a distancia, comprobación de una sesión guardada sin pulsar botones, escaneo gradual de títulos, encendido y pulsaciones breves mediante una identidad Bluetooth ya guardada. La sesión de mando se cierra tras cinco segundos sin actividad o veinte segundos de uso; las operaciones de radio conservan un bloqueo común y restauran el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. La integración de Home Assistant envía únicamente el ELF oficial de PS5Upload tras la confirmación de que la consola ya está liberada y vuelve a comprobar su ausencia antes de enviarlo.
+Versión de desarrollo 0.3.18. Esta app ofrece estado DDP, perfiles de Uso a distancia, comprobación de una sesión guardada sin pulsar botones, escaneo gradual de títulos, encendido y pulsaciones breves mediante una identidad Bluetooth ya guardada. La sesión de mando se cierra tras cinco segundos sin actividad o veinte segundos de uso; las operaciones de radio conservan un bloqueo común y restauran el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. La integración de Home Assistant envía únicamente el ELF oficial de PS5Upload tras la confirmación de que la consola ya está liberada y vuelve a comprobar su ausencia antes de enviarlo.
 
 ## Configuración
 
@@ -25,7 +25,13 @@ La búsqueda usa una consulta DDP de difusión. La app usa `host_network` para r
 
 ## Estado del producto
 
-La integración `custom_components/ps5_connect` usa esta API local para el estado, los perfiles, la biblioteca y el encendido. Las pruebas actuales son simuladas; faltan instalación en HAOS y verificación con la consola y el mando reales. El mando visual para pulsaciones libres sigue deshabilitado.
+La integración `custom_components/ps5_connect` usa esta API local para el estado, los perfiles, la biblioteca y el encendido. La lectura de un DualShock 4 por USB se comprobó en HAOS.
+
+## Preparar un DualShock 4
+
+Conecta un único DualShock 4 emparejado con tu consola al equipo de Home Assistant con un cable USB de datos. El paso Mando inicia la lectura automáticamente. Si falla, revisa el cable y pulsa Reintentar. Una vez guardado el perfil puedes desconectar el mando. El asistente recuerda este paso y reutiliza el mismo perfil al volver a leer el mando.
+
+El paso Bluetooth requiere un registro compatible para comprobar el encendido. Puedes importar un registro anterior si aparece en la lista. Apaga el mando físico antes de confirmar la verificación. Si decides continuar sin encendido Bluetooth, podrás volver a elegir el mando desde Equipamiento.
 
 La app monta la configuración de Home Assistant en `/homeassistant` con acceso de solo lectura, según la [configuración oficial de carpetas para Apps](https://contributors.home-assistant.io/apps/reference/configuration/). Si existe una identidad anterior en `/homeassistant/ps5-bt-lab/mandos/<nombre>`, el asistente puede importarla a `/data/controllers` al pulsar **Importar identidad anterior**. Valida el modelo, los reportes y el registro de consola antes de publicar la copia; nunca reemplaza una identidad con el mismo nombre ni modifica el origen. Después requiere la verificación Bluetooth habitual.
 

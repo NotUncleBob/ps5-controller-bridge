@@ -109,6 +109,24 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
             await self.handle(call)
         self.ns["open_scanned_title"].assert_not_called()
 
+    async def test_usb_preparation_remembers_the_pad_without_claiming_bluetooth(self):
+        prepared = {"prepared": True, "profile": {"name": "ds4-usb", "type": "dualshock4",
+                    "format": "ps5ctl", "has_record": False}}
+        self.ns["prepare_controller_usb"] = Mock(return_value=prepared)
+        request = SimpleNamespace(service="prepare_controller_usb", data={"entry_id": "entry"})
+        self.assertEqual(await self.handle(request), prepared)
+        self.ns["prepare_controller_usb"].assert_called_once_with("192.168.1.50")
+        options = self.hass.config_entries.async_update_entry.call_args.kwargs["options"]
+        self.assertEqual(options, {"setup_controller_type": "dualshock4", "setup_usb_controller": "ds4-usb"})
+        self.entry.options = options
+        self.hass.config_entries.async_update_entry.reset_mock()
+        await self.handle(request)
+        self.hass.config_entries.async_update_entry.assert_not_called()
+        self.entry.options["setup_controller_type"] = "dualsense"
+        with self.assertRaisesRegex(ValueError, "DualShock 4"):
+            await self.handle(request)
+        self.assertEqual(self.ns["prepare_controller_usb"].call_count, 2)
+
     async def test_old_identity_import_is_explicit_and_stays_with_configured_console(self):
         result = await self.handle(SimpleNamespace(
             service="import_lab_controller", data={"entry_id": "entry", "name": "older"}))
