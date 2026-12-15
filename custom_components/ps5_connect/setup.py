@@ -45,7 +45,12 @@ def panel_ready(options: Mapping, *, paired: bool, library: Mapping | None) -> b
             or not isinstance(switch, str) or (switch and not SWITCH_ENTITY.fullmatch(switch))
             or not isinstance(profile, str) or not profile):
         return False
-    if controller != "none" and not (
+    # A saved USB setup permits using the panel. Power actions still require
+    # their own verified Bluetooth record, independently of panel access.
+    usb = options.get("setup_usb_controller")
+    usb_saved = (controller == "dualshock4" and isinstance(usb, str)
+                 and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", usb))
+    if controller != "none" and not usb_saved and not (
             options.get("setup_bt_controller") and options.get("setup_bt_verified") is True):
         return False
     if not route:

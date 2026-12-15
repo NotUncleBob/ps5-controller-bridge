@@ -165,6 +165,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 .setup-card{padding:18px;border:1px solid #344f75;border-radius:18px;background:#111f37}
 #setup-summary{max-width:760px;margin-top:20px;border-color:#2b806e;background:#102c2e}
 #setup-summary .actions{justify-content:flex-end}
+#usb-success{margin-bottom:16px;padding:12px 14px;border:1px solid #2b806e;border-radius:12px;background:#102c2e;color:#b3f5dc}
+#usb-success small{color:#c5e6df;margin-top:3px}
+#switch-card .actions{justify-content:flex-end}
 .setup-card label{display:block;font-weight:700}
 .rp-profile-actions{flex-wrap:nowrap;justify-content:space-between;align-items:stretch}
 .rp-profile-actions button{min-width:0;white-space:normal;overflow-wrap:anywhere;min-height:44px}
@@ -233,9 +236,11 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <div id="application-card" class="setup-card"><label for="setup-title">Aplicación de liberación</label><select id="setup-title" aria-describedby="setup-title-help"><option value="">Elige una aplicación</option></select><small id="setup-title-help">Selecciona la aplicación que usarás para liberar la consola. El catálogo se lee desde PS5Upload.</small><div class="actions"><button id="save-title" type="button" class="primary" disabled>Continuar con esta aplicación</button></div><small id="save-title-status" role="status"></small></div>
 <div id="library-card" class="setup-card"><h3>Biblioteca</h3><p>Se revisará cada título mediante Uso a distancia. Este proceso puede tardar varios minutos.</p><p id="library-scan-progress" role="status">Preparando el escaneo…</p><div class="actions"><button id="retry-library-scan" type="button">Reintentar escaneo</button></div></div>
 <div id="controller-card" class="setup-card"><h3 id="controller-heading">Mando Bluetooth</h3><div id="usb-completed" hidden><p>DualShock 4 guardado. Ya puedes desconectar el cable USB.</p><div class="actions"><button id="use-usb" type="button" class="primary">Usar este mando</button></div></div><div id="controller-usb" hidden><p id="usb-instructions"></p><p id="usb-status" role="status"></p><div class="actions"><button id="retry-usb" type="button">Reintentar detección USB</button></div></div><div id="controller-saved"><p>Elige la identidad guardada del mando que encenderá la consola. El mando físico debe estar apagado durante la verificación.</p><label for="setup-controller">Identidad del mando</label><select id="setup-controller"><option value="">Elige una identidad</option></select><div class="actions"><button id="open-verify-controller" type="button" class="primary" disabled>Verificar mando Bluetooth</button></div><small id="setup-controller-status" role="status"></small></div><div id="lab-import" hidden><label for="lab-controller">Identidad anterior en Home Assistant</label><select id="lab-controller"><option value="">Elige una identidad para importar</option></select><small>Se copiará y verificará. El original permanecerá en su ubicación.</small><div class="actions"><button id="import-lab-controller" type="button" disabled>Importar identidad anterior</button></div><small id="lab-import-status" role="status"></small></div><div id="controller-alternative" hidden><small id="controller-alternative-help"></small><div class="actions"><button type="button" id="defer-controller">Continuar sin encendido Bluetooth</button></div></div></div>
-<div id="switch-card" class="setup-card"><label for="setup-switch">Enchufe de alimentación</label><select id="setup-switch" aria-describedby="setup-switch-help"><option value="">Sin enchufe</option></select><small id="setup-switch-help">Los interruptores de Home Assistant se cargan al abrir esta pantalla.</small><small id="setup-switch-count"></small><div class="actions"><button id="save-switch" type="button" class="primary" disabled>Guardar elección de enchufe</button></div><small id="save-switch-status" role="status"></small></div>
+<div id="switch-card" class="setup-card">
+<div id="usb-success" role="status" hidden><strong>✓ DualShock 4 guardado por USB</strong><small>Ya puedes desconectar el cable. El encendido Bluetooth queda pendiente.</small></div>
+<label for="setup-switch">Enchufe de alimentación</label><select id="setup-switch" aria-describedby="setup-switch-help"><option value="">Sin enchufe</option></select><small id="setup-switch-help">Los interruptores de Home Assistant se cargan al abrir esta pantalla.</small><small id="setup-switch-count"></small><div class="actions"><button id="save-switch" type="button" class="primary" disabled>Guardar elección de enchufe</button></div><small id="save-switch-status" role="status"></small></div>
 </div>
-<section id="setup-summary" class="setup-card" hidden><h3 id="setup-success-title">Configuración lista</h3><p>Apaga la consola y espera a que termine. Después pulsa Encender para probar la configuración completa.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
+<section id="setup-summary" class="setup-card" hidden><h3 id="setup-success-title">Configuración lista</h3><p id="setup-test-instructions">Apaga la consola y espera a que termine. Después pulsa Encender para probar la configuración completa.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
 <dialog id="verify-controller-dialog" aria-labelledby="verify-controller-title"><h2 id="verify-controller-title">Verificar mando Bluetooth</h2><p id="verify-controller-description"></p><p>Apaga el mando físico antes de iniciar. La app usará brevemente su identidad guardada y devolverá el adaptador Bluetooth al sistema al terminar.</p><p id="verify-controller-status" role="status"></p><div class="actions"><button id="cancel-verify-controller" type="button">Cancelar</button><button id="confirm-verify-controller" type="button" class="primary">Ya apagué el mando · Verificar</button></div></dialog>
 <p id="setup-notice" role="status"></p>
 <dialog id="maintenance-dialog" aria-labelledby="maintenance-title">
@@ -316,7 +321,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#retry-library-scan").onclick = () => this.startLibraryScan(true);
     this.q("#setup-controller").onchange = () => this.renderSetupController();
     this.q("#retry-usb").onclick = () => this.checkControllerUSB(true);
-    this.q("#use-usb").onclick = () => this.showSetupStep("bluetooth");
+    this.q("#use-usb").onclick = () => this.showSetupStep(this.usbOnly()?"switch":"bluetooth");
     this.q("#defer-controller").onclick = () => this.deferController();
     this.q("#lab-controller").onchange = () => this.renderSetupController();
     this.q("#import-lab-controller").onclick = () => this.importLabController();
@@ -379,7 +384,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(this.equipmentStored?.has_jailbreak!==false)steps.push(["application","Aplicación"]);
     else steps.push(["library","Biblioteca"]);
     if(this.equipmentStored?.controller_type!=="none")steps.push(["controller","Mando"]);
-    if(this.equipmentStored?.controller_type==="dualshock4")steps.push(["bluetooth","Bluetooth"]);
+    if(this.hasDS4Record())steps.push(["bluetooth","Bluetooth"]);
     steps.push(["switch","Enchufe"],["summary","Estado"]);
     return steps;
   }
@@ -400,10 +405,21 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.setupCatalogComplete===true&&this.titleNameSaved===true&&
       (this.setupTitles||[]).some(title=>title.title_id===this.setupStored?.title_id);
   }
-  usbPrepared(){
+  hasDS4Record(){
     return this.equipmentStored?.controller_type==="dualshock4"&&
-      (this.controllerProfiles||[]).some(row=>row.type==="dualshock4"&&
-        (row.has_record||row.name===this.usbController));
+      (this.controllerProfiles||[]).some(row=>row.type==="dualshock4"&&row.has_record===true&&
+        ["ps5ctl","bridge"].includes(row.format));
+  }
+  usbOnly(){
+    return this.equipmentStored?.controller_type==="dualshock4"&&!!this.usbController&&
+      !this.hasDS4Record()&&(this.controllerProfiles||[]).some(row=>
+        row.type==="dualshock4"&&row.name===this.usbController&&row.format==="ps5ctl"&&row.has_record===false);
+  }
+  usbPrepared(){
+    return this.usbOnly()||this.hasDS4Record();
+  }
+  controllerStepReady(){
+    return this.controllerComplete()||this.usbOnly();
   }
   controllerComplete(){
     if(this.equipmentStored?.controller_type==="none")return true;
@@ -427,7 +443,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(!this.remotePlayComplete())return "rp";
     if(this.equipmentStored.has_jailbreak&&!this.applicationComplete())return "application";
     if(!this.equipmentStored.has_jailbreak&&this.libraryScanComplete!==true)return "library";
-    if(!this.controllerComplete())return this.usbPrepared()?"bluetooth":"controller";
+    if(!this.controllerStepReady())return this.hasDS4Record()?"bluetooth":"controller";
     if(!this.switchComplete())return "switch";
     return "summary";
   }
@@ -446,13 +462,20 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       button.onclick=()=>this.showSetupStep(name);
       return button;
     }));
+    const active=nav.children[steps.findIndex(([name])=>name===current)];
+    if(active&&nav.scrollWidth>nav.clientWidth){
+      const rect=active.getBoundingClientRect(),bounds=nav.getBoundingClientRect();
+      if(rect.left<bounds.left||rect.right>bounds.right)
+        nav.scrollLeft+=rect.left-bounds.left-(bounds.width-rect.width)/2;
+    }
     const cards={equipment:"#equipment-card",profile:"#profile-card",rp:"#remote-play-card",
       application:"#application-card",library:"#library-card",controller:"#controller-card",
       switch:"#switch-card",summary:"#setup-summary"};
     const visible=current==="bluetooth"?"controller":current;
     for(const [name,selector] of Object.entries(cards))this.q(selector).hidden=name!==visible;
     this.renderSummaryPowerTest();
-    if(current==="switch")this.renderSetupSwitches();
+    this.q("#usb-success").hidden=current!=="switch"||!this.usbOnly();
+    if(current==="switch"){this.renderSetupSwitches();this.validateSetup();}
     if(current==="application"&&!this.catalogLoaded&&!this.catalogLoading)
       void this.loadCatalog();
     if(current==="library"&&this.remotePlayComplete()&&this.libraryScanComplete!==true&&
@@ -700,15 +723,17 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       ["on","off"].includes(this.ha?.states[choice.switch_entity_id]?.state);
     const switchButton=this.q("#save-switch");
     switchButton.disabled=typeof this.equipmentStored?.has_jailbreak!=="boolean"||
-      !this.ha?.user?.is_admin||!this.controllerComplete()||!validSwitch||!!this.setupSwitchSaving;
+      !this.ha?.user?.is_admin||!this.controllerStepReady()||!validSwitch||!!this.setupSwitchSaving;
     switchButton.classList.toggle("loading",!!this.setupSwitchSaving);
+    const savedNotice=this.usbOnly()?"Configuración guardada. Encendido Bluetooth pendiente.":
+      "Configuración guardada. Apaga la consola y prueba Encender.";
     message.textContent=typeof this.equipmentStored?.has_jailbreak!=="boolean"?"Guarda el equipamiento para continuar.":
       !jailbreak?(!this.remotePlayComplete()?"Registra Uso a distancia para continuar.":
         !this.libraryScanComplete?"Espera a que termine el escaneo gradual de títulos.":
-        !this.controllerComplete()?"Verifica el mando Bluetooth guardado para continuar.":
+        !this.controllerStepReady()?"Verifica el mando Bluetooth guardado para continuar.":
         !validSwitch?"El enchufe guardado ya no está disponible.":
         !this.setupStored?.switch_configured?"Guarda la elección del enchufe para continuar.":
-        "Configuración guardada. Apaga la consola y prueba Encender."):
+        savedNotice):
       this.jailbreakReady===false?"Confirma que la consola está liberada y PS5Upload responde.":
       !this.setupLoaded?"Carga los datos para continuar.":!this.online?"La consola no responde.":
       !validUser||this.setupStored?.uid!==choice.uid?(user?"Pulsa Continuar con este perfil para verificarlo.":"Elige un perfil de la consola."):
@@ -717,10 +742,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       !this.setupCatalogComplete?"El catálogo de títulos está incompleto. Pulsa Actualizar datos para reintentar.":
       !validTitle?"Elige una aplicación del catálogo.":
       this.setupStored?.title_id!==choice.title_id?"Pulsa Continuar con esta aplicación para guardarla.":
-      !this.controllerComplete()?"Verifica el mando Bluetooth guardado para continuar.":
+      !this.controllerStepReady()?"Verifica el mando Bluetooth guardado para continuar.":
       !validSwitch?"El enchufe guardado ya no está disponible.":
       !this.setupStored?.switch_configured?"Indica si usarás un enchufe y pulsa Guardar elección de enchufe.":
-      "Configuración guardada. Apaga la consola y prueba Encender.";
+      savedNotice;
     this.renderSetupDiagnostics();
     this.validateRemotePlay();
     return validUser&&validTitle&&validSwitch;
@@ -1057,7 +1082,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
           prepared.profile];
         this.usbAttempted=false;
         this.renderControllerProfiles();
-        if(this.setupActive&&this.setupStep==="controller")this.showSetupStep("bluetooth");
+        if(this.setupActive&&this.setupStep==="controller")
+          this.showSetupStep(this.hasDS4Record()?"bluetooth":"switch");
         return;
       }
       this.usbAttempted=false;
@@ -1135,7 +1161,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     const done=this.usbPrepared();
     const reviewing=done&&this.setupStep==="controller";
     const usb=!done&&!rows.length&&["dualshock4","dualsense"].includes(kind);
-    this.q("#controller-heading").textContent=usb||reviewing?"Conectar mando":"Mando Bluetooth";
+    this.q("#controller-heading").textContent=reviewing?"Mando guardado":usb?"Conectar mando":"Mando Bluetooth";
     this.q("#usb-completed").hidden=!reviewing;
     this.q("#controller-saved").hidden=!rows.length||reviewing;
     this.q("#controller-usb").hidden=!usb;
@@ -1817,16 +1843,22 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   }
   renderSummaryPowerTest(){
     if(!this.cfg||!this.ha||!this.q("#setup-start"))return;
-    this.q("#setup-success-title").textContent=this.powerTestVerified===true?
-      "Encendido comprobado":"Configuración lista";
+    const pending=this.usbOnly();
+    this.q("#setup-success-title").textContent=pending?"Configuración guardada":
+      this.powerTestVerified===true?"Encendido comprobado":"Configuración lista";
     const oldButton=this.cfg.start_button&&this.ha.states[this.cfg.start_button];
     const legacy=!!oldButton&&oldButton.state!=="unavailable";
     const rest=this.restWakeAvailable===true&&this.consoleState==="rest";
     const bluetooth=this.bluetoothStartAvailable===true;
     const button=this.q("#setup-start");
+    const unavailable=pending&&!legacy&&!bluetooth;
+    this.q("#setup-test-instructions").hidden=unavailable;
+    button.hidden=unavailable;
     button.disabled=!(bluetooth||legacy)||["on","rest"].includes(this.consoleState)||
       !!this.busy||this.setupStep!=="summary";
-    this.q("#setup-power-help").textContent=this.powerTestVerified===true?
+    this.q("#setup-power-help").textContent=unavailable?
+      "El DualShock 4 se guardó por USB. Para probar el encendido desde apagado falta verificar Bluetooth.":
+      this.powerTestVerified===true?
       "Última prueba desde apagado superada: la consola respondió como encendida.":
       this.consoleState==="on"?"Apaga completamente la consola antes de probar Encender.":
       rest?"La consola está en reposo. Apágala completamente antes de probar el encendido desde cero.":

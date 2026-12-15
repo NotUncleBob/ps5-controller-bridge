@@ -156,16 +156,44 @@ test("USB step waits for the configured model and preserves saved Bluetooth veri
   delete panel.q("#usb-status").textContent;
   models = ["dualshock4"];
   await panel.checkControllerUSB();
-  assert.equal(panel.setupStep, "bluetooth");
+  assert.equal(panel.setupStep, "switch");
   assert.equal(panel.usbPrepared(), true);
+  assert.equal(panel.controllerStepReady(), true);
+  assert.equal(panel.controllerComplete(), false);
+  assert.equal(panel.equipmentStored.controller_type, "dualshock4");
+  assert(!panel.setupSteps().some(([name]) => name === "bluetooth"));
+  panel.setupStep = "controller";
   panel.renderSetupController();
   assert.equal(panel.q("#controller-usb").hidden, true);
-  assert.match(panel.q("#controller-alternative-help").textContent, /guardado/);
+  assert.equal(panel.q("#usb-completed").hidden, false);
   assert.equal(panel.controllerComplete(), false);
   panel.controllerProfiles = [{name: "pad", type: "dualshock4", has_record: true, format: "bridge"}];
+  assert.equal(panel.controllerStepReady(), false);
+  assert(panel.setupSteps().some(([name]) => name === "bluetooth"));
+  panel.setupStep = "bluetooth";
   panel.renderSetupController();
   await panel.checkControllerUSB();
   assert.equal(panel.q("#controller-saved").hidden, false);
   assert.equal(panel.q("#controller-usb").hidden, true);
   assert.deepEqual(loads, [...Array(4).fill("controller_usb_status"), "prepare_controller_usb"]);
+});
+
+test("saved USB pad resumes at switch, keeps Bluetooth pending and requires a matching profile", () => {
+  const p = wizard();
+  Object.assign(p, {equipmentStored: {controller_type: "dualshock4", has_jailbreak: true},
+    setupCatalogComplete: true, titleNameSaved: true, setupTitles: [{title_id: "app"}],
+    remotePlayProfile: "user_7", remotePlayReady: true, usbController: "ds4-usb",
+    controllerProfiles: [{type: "dualshock4", name: "ds4-usb", has_record: false, format: "ps5ctl"}]});
+  p.setupChoice.title_id = p.setupStored.title_id = "app";
+  assert.equal(p.suggestedSetupStep(), "switch");
+  p.setupStored.switch_configured = true;
+  assert.equal(p.suggestedSetupStep(), "summary");
+  p.renderSummaryPowerTest();
+  assert(p.q("#setup-start").hidden);
+  assert(p.q("#setup-test-instructions").hidden);
+  assert.match(p.q("#setup-power-help").textContent, /falta verificar Bluetooth/);
+  p.usbController = "different";
+  assert.equal(p.suggestedSetupStep(), "controller");
+  p.controllerProfiles[0].has_record = true;
+  assert.equal(p.suggestedSetupStep(), "bluetooth");
 });

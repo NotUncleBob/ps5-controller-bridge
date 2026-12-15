@@ -31,7 +31,7 @@ La integración `custom_components/ps5_connect` usa esta API local para el estad
 
 Conecta un único DualShock 4 emparejado con tu consola al equipo de Home Assistant con un cable USB de datos. El paso Mando inicia la lectura automáticamente. Si falla, revisa el cable y pulsa Reintentar. Una vez guardado el perfil puedes desconectar el mando. El asistente recuerda este paso y reutiliza el mismo perfil al volver a leer el mando.
 
-El paso Bluetooth requiere un registro compatible para comprobar el encendido. Puedes importar un registro anterior si aparece en la lista. Apaga el mando físico antes de confirmar la verificación. Si decides continuar sin encendido Bluetooth, podrás volver a elegir el mando desde Equipamiento.
+Si solo se ha guardado el mando por USB, el asistente muestra la confirmación en Enchufe y conserva el mando elegido. El encendido desde apagado queda pendiente. Si hay un registro Bluetooth compatible, el asistente permite verificarlo. Apaga el mando físico antes de confirmar la verificación.
 
 La app monta la configuración de Home Assistant en `/homeassistant` con acceso de solo lectura, según la [configuración oficial de carpetas para Apps](https://contributors.home-assistant.io/apps/reference/configuration/). Si existe una identidad anterior en `/homeassistant/ps5-bt-lab/mandos/<nombre>`, el asistente puede importarla a `/data/controllers` al pulsar **Importar identidad anterior**. Valida el modelo, los reportes y el registro de consola antes de publicar la copia; nunca reemplaza una identidad con el mismo nombre ni modifica el origen. Después requiere la verificación Bluetooth habitual.
 

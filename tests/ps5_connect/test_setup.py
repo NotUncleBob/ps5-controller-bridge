@@ -80,6 +80,20 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(setup.panel_ready(dict(options, setup_uid=8), paired=True, library=None))
         self.assertFalse(setup.panel_ready({}, paired=True, library=None))
 
+    def test_saved_usb_pad_needs_switch_and_console_setup_but_does_not_enable_bluetooth(self):
+        options = {"setup_controller_type": "dualshock4", "setup_usb_controller": "ds4-usb",
+                   "setup_has_jailbreak": True, "setup_rp_profile": "user_7",
+                   "setup_uid": 7, "setup_title_id": "PPSA00001", "setup_title_name": "Installed"}
+        self.assertFalse(setup.panel_ready(options, paired=True, library=None))
+        options["setup_switch_entity_id"] = ""
+        self.assertTrue(setup.panel_ready(options, paired=True, library=None))
+        self.assertFalse(setup.setup_status(options)["controller_verified"])
+        for invalid in (None, "", "../pad", False):
+            self.assertFalse(setup.panel_ready(dict(options, setup_usb_controller=invalid),
+                                               paired=True, library=None))
+        self.assertFalse(setup.panel_ready(dict(options, setup_controller_type="dualsense"),
+                                           paired=True, library=None))
+
     def test_panel_without_jailbreak_waits_for_completed_remote_play_scan(self):
         options = {"setup_has_jailbreak": False, "setup_controller_type": "none",
                    "setup_rp_profile": "player",
