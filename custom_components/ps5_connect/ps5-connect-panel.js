@@ -173,6 +173,16 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 .setup-card{padding:18px;border:1px solid #344f75;border-radius:18px;background:#111f37}
 #setup-summary{max-width:760px;margin-top:20px;border-color:#2b806e;background:#102c2e}
 #setup-summary .actions{justify-content:flex-end}
+#setup-complete{padding:28px 22px 22px;max-height:90dvh;overflow:auto;text-align:center;background:#111f37}
+#setup-complete svg{display:block;margin:auto;padding:14px;width:68px;height:68px;border-radius:50%;background:#143d36;color:#70e6ae}
+#setup-complete h2{margin:18px 0 8px;font-size:24px;line-height:1.2}
+#setup-complete p{margin:10px 0}
+#setup-complete small{display:block;color:#b5c6da}
+#setup-complete .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#setup-complete button{min-height:46px;padding:10px}
+#setup-complete .primary:first-child{grid-column:1/-1}
+#complete-error{color:#ffcf99}
+#complete-error:empty{display:none}
 #usb-success{margin-bottom:16px;padding:12px 14px;border:1px solid #2b806e;border-radius:12px;background:#102c2e;color:#b3f5dc}
 #usb-success small{color:#c5e6df;margin-top:3px}
 #switch-card .actions{justify-content:flex-end}
@@ -277,6 +287,13 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <p id="dashboard-status" role="status"></p><a id="dashboard-link" class="release-link" hidden>Abrir PS5 Connect</a>
 <button id="retry-dashboard" type="button" hidden>Reintentar creación del tablero</button>
 <p id="setup-test-instructions">Apaga la consola y espera a que termine. Después pulsa Encender para probar la configuración completa.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
+<dialog id="setup-complete" aria-labelledby="complete-title" aria-describedby="complete-detail complete-note">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6"/></svg>
+  <h2 id="complete-title">¡Ya está todo listo!</h2>
+  <p id="complete-detail"></p><small id="complete-note"></small>
+  <p id="complete-error" role="alert"></p>
+  <div class="actions"><button id="complete-panel" type="button">Ir al panel</button><button id="complete-shutdown" type="button" class="primary">Apagar</button></div>
+</dialog>
 <dialog id="verify-controller-dialog" aria-labelledby="verify-controller-title"><h2 id="verify-controller-title">Verificar mando Bluetooth</h2><p id="verify-controller-description"></p><p>Apaga el mando físico antes de iniciar. La app usará brevemente su identidad guardada y devolverá el adaptador Bluetooth al sistema al terminar.</p><p id="verify-controller-status" role="status"></p><div class="actions"><button id="cancel-verify-controller" type="button">Cancelar</button><button id="confirm-verify-controller" type="button" class="primary">Ya apagué el mando · Verificar</button></div></dialog>
 <p id="setup-notice" role="status"></p>
 <dialog id="maintenance-dialog" aria-labelledby="maintenance-title">
@@ -365,7 +382,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#cancel-verify-controller").onclick = () => this.q("#verify-controller-dialog").close();
     this.q("#confirm-verify-controller").onclick = () => this.verifySetupController();
     this.q("#save-switch").onclick = () => this.saveSwitch();
-    this.q("#retry-dashboard").onclick = () => this.createDashboard();
+    this.q("#retry-dashboard").onclick = () => this.finishSetup();
+    this.q("#complete-panel").onclick = () => this.openFinishedPanel();
+    this.q("#complete-shutdown").onclick = () => this.shutdownAfterSetup();
+    this.q("#setup-complete").oncancel = event => { if(this.shuttingDown)event.preventDefault(); };
     this.q("#setup-start").onclick = async () => {
       const result=this.q("#setup-power-result");
       result.textContent="Solicitando encendido…";
@@ -681,7 +701,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.setupAdmin=admin;
     this.q("#status").hidden=!ready;
     this.q("#diagnostics").hidden=!ready;
-    this.q("#main-tabs").hidden=!ready||!admin;
+    // Only the standalone setup route has tabs. The Lovelace card is the daily panel.
+    this.q("#main-tabs").hidden=!ready||!admin||!this.cfg.dashboard;
     this.q("#tab-panel").hidden=!ready;
     this.q("#tab-setup").hidden=!admin;
     if(!ready){
@@ -858,11 +879,76 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.q("#save-switch-status").textContent="Enchufe guardado.";
       if(this.suggestedSetupStep()==="summary"){
         this.showSetupStep("summary");
-        if(result.dashboard_ready===true&&this.cfg.dashboard)await this.createDashboard();
+        if(result.dashboard_ready===true)await this.finishSetup();
       }
     }catch{
       this.q("#save-switch-status").textContent="No se pudo guardar el enchufe. Comprueba que sigue disponible.";
     }finally{this.setupSwitchSaving=false;this.validateSetup();}
+  }
+  async finishSetup(){
+    if(this.cfg.dashboard&&!await this.createDashboard())return;
+    if(!this.setupActive||this.setupStep!=="summary"||!this.ha?.user?.is_admin)return;
+    this.q("#complete-error").textContent="";
+    this.renderCompletion();
+    const dialog=this.q("#setup-complete");
+    if(!dialog.open)dialog.showModal();
+  }
+  canShutdown(){
+    return !!this.ha?.user?.is_admin&&this.online===true&&
+      this.ha.states[this.cfg.library]?.attributes?.console_power===true;
+  }
+  canStartFromOff(){
+    const previous=this.cfg.start_button&&this.ha.states[this.cfg.start_button];
+    return this.bluetoothStartAvailable===true||!!previous&&previous.state!=="unavailable";
+  }
+  renderCompletion(){
+    const shutdown=this.q("#complete-shutdown"),panel=this.q("#complete-panel");
+    const canStart=this.canStartFromOff(),canStop=this.canShutdown()||this.shuttingDown===true;
+    this.q("#complete-title").textContent=canStart?"¡Ya está todo listo!":"¡Configuración guardada!";
+    this.q("#complete-detail").textContent=canStart?
+      (canStop?"Ahora puedes apagar tu PS5 y volver a encenderla desde el panel.":
+        "Cuando la PS5 esté completamente apagada, pulsa Encender en el panel."):
+      this.startUnavailableReason();
+    this.q("#complete-note").textContent=canStop?
+      (canStart?"Guarda tu partida antes de apagar.":"Si apagas la PS5, tendrás que encenderla manualmente."):
+      "El apagado desde el panel no está disponible en este momento.";
+    panel.disabled=!!this.shuttingDown;
+    panel.classList.toggle("primary",!canStop);
+    shutdown.hidden=!canStop;
+    shutdown.disabled=!!this.busy;
+    shutdown.textContent=this.shuttingDown?"Apagando…":"Apagar";
+  }
+  openFinishedPanel(){
+    this.q("#setup-complete").close();
+    const path=this.cfg.dashboard?.path;
+    if(!path){
+      this.showView("panel");
+      return;
+    }
+    const target="/"+path;
+    if(!this.ha.panels?.[path]){
+      window.location.assign(target);
+      return;
+    }
+    window.history.replaceState(null,"",target);
+    window.dispatchEvent(new CustomEvent("location-changed",{detail:{replace:true}}));
+  }
+  async shutdownAfterSetup(){
+    const dialog=this.q("#setup-complete");
+    if(!dialog.open||this.busy||!this.canShutdown())return;
+    this.busy=this.shuttingDown=true;
+    this.q("#complete-error").textContent="";
+    this.renderCompletion();
+    try{
+      await this.ha.callService("ps5_connect","power",{action:"shutdown",entry_id:this.cfg.entry});
+    }catch{
+      this.q("#complete-error").textContent="No se pudo confirmar el apagado. Comprueba la consola antes de repetirlo.";
+      return;
+    }finally{
+      this.busy=this.shuttingDown=false;
+      this.renderCompletion();
+    }
+    if(dialog.open&&this.isConnected)this.openFinishedPanel();
   }
   async createDashboard(){
     // Only the final save or an explicit retry can create a Lovelace dashboard.
@@ -915,6 +1001,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       status.textContent="Tablero de PS5 Connect disponible.";
       link.href="/"+url_path;
       link.hidden=false;
+      return true;
     }catch{
       status.textContent="Configuración guardada. No se pudo preparar el tablero de Home Assistant.";
       retry.hidden=false;
@@ -1546,7 +1633,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.usbController=selection?.usb_controller||"";
       this.controllerName=selection?.controller_name||"";
       this.controllerVerified=selection?.controller_verified===true;
-      this.bluetoothStartAvailable=selection?.bluetooth_start_available===true;
+      this.updateStartStatus(selection);
       this.titleNameSaved=selection?.title_name_saved===true;
       this.renderControllerProfiles();
       this.jailbreakReady=selection?.has_jailbreak===true?selection?.ava_paired===true:true;
@@ -1933,11 +2020,30 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       await this.readConsoleState();
     }catch{
       this.hostConnection="unavailable";
-      this.restWakeAvailable=false;this.consoleState="unknown";
+      this.restWakeAvailable=false;this.bluetoothStartAvailable=false;this.consoleState="unknown";
     }finally{
       this.powerStatusLoading=false;this.renderPower();
       if(this.setupActive)this.renderSetupDiagnostics();
     }
+  }
+  updateStartStatus(status){
+    this.bluetoothStartAvailable=status?.bluetooth_start_available===true;
+    const kind=status?.controller_type;
+    const profiles=status?.controller_profiles||[];
+    this.savedUsbOnly=kind==="dualshock4"&&!!status.usb_controller&&profiles.some(row=>
+      row.name===status.usb_controller&&row.type===kind&&row.has_record===false);
+    this.hasVerificationCandidate=profiles.some(row=>row.has_record===true&&
+      (kind==="existing"||row.type===kind)&&["ps5ctl","bridge"].includes(row.format));
+    this.adapterUnavailable=status?.bluetooth_available===false;
+  }
+  startUnavailableReason(){
+    if(this.hostConnection&&this.hostConnection!=="ready")
+      return "No se pudo comprobar el encendido. Revisa la conexión con la app PS5 Connect.";
+    if(this.adapterUnavailable)return "El adaptador Bluetooth de Home Assistant no está disponible.";
+    if(this.hasVerificationCandidate)return "Falta verificar el mando Bluetooth en Configuración.";
+    if(this.savedUsbOnly||this.usbOnly())
+      return "DualShock 4 guardado por USB. Falta su registro Bluetooth para encender la PS5 desde apagado.";
+    return "El encendido desde apagado requiere un mando Bluetooth verificado.";
   }
   async readConsoleState(){
     const answer=await this.ha.callService("ps5_connect","setup_status",
@@ -1947,7 +2053,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(this.hostConnection!=="ready")
       throw new Error("La app local no está vinculada a esta consola");
     this.restWakeAvailable=status?.rest_wake_available===true;
-    this.bluetoothStartAvailable=status?.bluetooth_start_available===true;
+    this.updateStartStatus(status);
     this.consoleState=status?.console_state||"unknown";
     if(this.consoleState==="rest")this.powerTestVerified=false;
     return this.consoleState;
@@ -1974,8 +2080,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         this.consoleState==="rest"?"PS5 en reposo":
         noJailbreak?"PS5 sin respuesta":"PS5Upload sin conexión";
     }
-    const hint=rest?"Desde reposo":this.consoleState==="on"?
-      "Consola encendida según DDP":"Para encender desde apagado se requiere un mando Bluetooth configurado";
+    const hint=rest?"Encender desde reposo":this.consoleState==="on"?
+      "La PS5 ya está encendida.":bluetooth?"Encendido Bluetooth disponible.":
+      !this.hostConnection&&this.powerStatusLoading?"Comprobando el encendido…":
+      this.startUnavailableReason()+(this.restWakeAvailable?" Puedes reactivarla desde reposo.":"");
     power.replaceChildren();
     if(ha.user?.is_admin){
       const start=this.button("Encender",()=>this.startConsole(),"primary");
@@ -1993,6 +2101,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       }
     }
     this.renderSummaryPowerTest();
+    if(this.q("#setup-complete").open)this.renderCompletion();
   }
   renderSummaryPowerTest(){
     if(!this.cfg||!this.ha||!this.q("#setup-start"))return;

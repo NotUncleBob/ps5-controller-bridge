@@ -166,6 +166,84 @@ test("a failed library save can be retried without duplicating the dashboard or 
   assert.equal(p.q("#dashboard-link").hidden, false);
 });
 
+function completedSetup() {
+  const fixture = dashboardWizard();
+  const {p} = fixture;
+  p.setupActive = true;
+  p.isConnected = true;
+  p.online = true;
+  p.ha.states = {[p.cfg.library]: {attributes: {console_power: true}}};
+  p.bluetoothStartAvailable = true;
+  const dialog = p.q("#setup-complete");
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  return {...fixture, dialog};
+}
+
+test("finish shows a single confirmation and waits for shutdown before opening the dashboard", async () => {
+  const {p, dialog} = completedSetup();
+  await p.saveSwitch();
+  assert(dialog.open);
+  assert.match(p.q("#complete-title").textContent, /todo listo/);
+  assert.equal(p.q("#complete-shutdown").hidden, false);
+  assert.equal(p.q("#complete-shutdown").disabled, false);
+  const requests = [];
+  let resolve;
+  p.ha.callService = (...args) => {
+    requests.push(args);
+    return new Promise(ok => { resolve = ok; });
+  };
+  let navigated = false;
+  p.openFinishedPanel = () => { dialog.close(); navigated = true; };
+  const shutdown = p.shutdownAfterSetup();
+  assert(p.q("#complete-shutdown").disabled);
+  await p.shutdownAfterSetup();
+  assert.deepEqual(requests, [["ps5_connect", "power", {action: "shutdown", entry_id: "test"}]]);
+  assert(dialog.open && !navigated);
+  resolve();
+  await shutdown;
+  assert(!dialog.open && navigated);
+});
+
+test("failed shutdown leaves the confirmation open, and offline panels cannot send the command", async () => {
+  const {p, dialog} = completedSetup();
+  await p.saveSwitch();
+  let attempts = 0;
+  p.ha.callService = async () => { attempts++; throw new Error("offline"); };
+  await p.shutdownAfterSetup();
+  assert(dialog.open);
+  assert.match(p.q("#complete-error").textContent, /No se pudo confirmar/);
+  assert.equal(p.q("#complete-shutdown").disabled, false);
+  p.online = false;
+  p.renderCompletion();
+  assert.equal(p.q("#complete-shutdown").hidden, true);
+  await p.shutdownAfterSetup();
+  assert.equal(attempts, 1);
+});
+
+test("a USB-only controller is identified even on the daily panel and never advertised as ready to start", async () => {
+  const {p} = completedSetup();
+  p.updateStartStatus({controller_type: "dualshock4", usb_controller: "usb",
+    controller_profiles: [{name: "usb", type: "dualshock4", has_record: false}],
+    bluetooth_available: true, bluetooth_start_available: false});
+  assert.match(p.startUnavailableReason(), /DualShock 4.*USB.*registro Bluetooth/);
+  await p.saveSwitch();
+  assert.doesNotMatch(p.q("#complete-title").textContent, /todo listo/);
+  assert.match(p.q("#complete-note").textContent, /manualmente/);
+  assert.equal(p.q("#complete-shutdown").hidden, false);
+});
+
+test("the daily Lovelace view has no tabs, the standalone wizard retains its navigation", () => {
+  for (const standalone of [true, false]) {
+    const {p} = dashboardWizard();
+    if (!standalone) delete p.cfg.dashboard;
+    p.showView = view => { p.view = view; };
+    p.syncAccess(true, true);
+    assert.equal(p.view, "panel");
+    assert.equal(p.q("#main-tabs").hidden, !standalone);
+  }
+});
+
 test("the plug picker prioritizes connected console switches and preserves the selection", () => {
   const panel = wizard();
   const select = panel.q("#setup-switch");
