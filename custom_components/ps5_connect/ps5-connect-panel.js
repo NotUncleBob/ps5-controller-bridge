@@ -218,7 +218,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <label for="equipment-controller">¿Qué mando usarás?</label><select id="equipment-controller"><option value="">Elige un mando</option><option value="dualsense">DualSense</option><option value="dualshock4">DualShock 4</option><option value="existing">Identidad ya guardada</option><option value="none">Sin mando compatible</option></select>
 <div class="actions"><button id="save-equipment" type="button" class="primary" disabled>Guardar equipamiento</button></div><p id="equipment-notice" role="status"></p></section>
 <div class="setup-grid">
-<div id="profile-card" class="setup-card"><label for="setup-user">Perfil de la consola</label><select id="setup-user" aria-describedby="setup-user-help"><option value="">Elige un perfil</option></select><small id="setup-user-help">Selecciona un perfil de la consola. Se comprobará y, si necesita activación, se verificará antes de continuar.</small><div class="actions"><button id="prepare-user" type="button" class="primary" disabled>Continuar con este perfil</button></div><small id="prepare-user-status" role="status"></small></div>
+<div id="profile-card" class="setup-card"><label for="setup-user">Perfil de la consola</label><select id="setup-user" aria-describedby="setup-user-help"><option value="">Elige un perfil</option></select><small id="setup-user-help">Selecciona un perfil. Se comprobará su activación y se registrará Uso a distancia antes de continuar.</small><details><summary>Si este perfil tiene código de acceso</summary><div class="actions"><button id="rp-code-profile" type="button">Introducir código con el mando</button></div><div id="rp-code-display-profile" class="code-preview" aria-live="polite"></div></details><div class="actions"><button id="prepare-user" type="button" class="primary" disabled>Continuar con este perfil</button></div><small id="prepare-user-status" role="status"></small></div>
 <div id="remote-play-card" class="setup-card"><h3>Uso a distancia</h3><small id="rp-help">Selecciona y verifica primero el perfil de la consola. Después registra Uso a distancia con un PIN de ocho dígitos.</small><div id="rp-manual-fields" hidden><label for="rp-profile">Nombre local del perfil</label><input id="rp-profile" type="text" maxlength="32" autocomplete="off"><label for="rp-account">ID de cuenta (base64)</label><input id="rp-account" type="text" autocomplete="off" spellcheck="false"></div><label for="rp-pin">PIN de Uso a distancia (ocho dígitos)</label><input id="rp-pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off"><div class="actions"><button id="rp-generate-pin" type="button">Generar PIN en la consola</button><button id="rp-code" type="button">Código de acceso del perfil</button></div><div id="rp-code-display" class="code-preview" aria-live="polite"></div><div class="actions"><button id="pair-remote-play" type="button" class="primary" disabled>Emparejar Uso a distancia</button><button id="continue-remote-play" type="button" class="primary" hidden>Continuar</button></div><div id="rp-existing-wrap" hidden><label for="rp-existing">Perfiles locales ya emparejados</label><select id="rp-existing"></select><div class="actions"><button id="remove-remote-play" type="button" class="danger">Quitar perfil elegido</button></div></div><small id="rp-status" role="status"></small></div>
 <div id="application-card" class="setup-card"><label for="setup-title">Aplicación de liberación</label><select id="setup-title" aria-describedby="setup-title-help"><option value="">Elige una aplicación</option></select><small id="setup-title-help">Selecciona la aplicación que usarás para liberar la consola. El catálogo se lee desde PS5Upload.</small><div class="actions"><button id="save-title" type="button" class="primary" disabled>Continuar con esta aplicación</button></div><small id="save-title-status" role="status"></small></div>
 <div id="library-card" class="setup-card"><h3>Biblioteca</h3><p>Se revisará cada título mediante Uso a distancia. Este proceso puede tardar varios minutos.</p><p id="library-scan-progress" role="status">Preparando el escaneo…</p><div class="actions"><button id="retry-library-scan" type="button">Reintentar escaneo</button></div></div>
@@ -232,7 +232,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <dl class="setup-diagnostics"><div><dt>Conexión AVA1</dt><dd id="diag-connection">Pendiente</dd></div><div><dt>Versión de PS5Upload</dt><dd id="diag-version">Pendiente</dd></div><div><dt>App local</dt><dd id="diag-host">Pendiente</dd></div><div><dt>Perfiles</dt><dd id="diag-profiles">Pendiente</dd></div><div><dt>Uso a distancia</dt><dd id="diag-remote-play">Pendiente</dd></div><div><dt>Aplicaciones</dt><dd id="diag-catalog">Pendiente</dd></div><div><dt>Enchufes</dt><dd id="diag-switches">Pendiente</dd></div><div><dt>Mando Bluetooth</dt><dd id="diag-bluetooth">Pendiente</dd></div><div><dt>Encendido</dt><dd id="diag-power">Pendiente</dd></div><div><dt>Elecciones</dt><dd id="diag-selection">Pendiente</dd></div></dl></section>
 <section class="setup-card setup-maintenance" aria-labelledby="controller-profile-title"><h3 id="controller-profile-title">Identidades de mandos guardadas</h3><p>Identidades locales disponibles para el control Bluetooth.</p><label for="controller-profile">Identidad</label><select id="controller-profile"><option value="">Sin identidades guardadas</option></select><div class="actions"><button id="open-remove-controller" type="button" class="danger" disabled>Quitar identidad elegida</button></div><p id="controller-profile-status" role="status"></p></section>
 <section class="setup-card setup-maintenance" aria-labelledby="setup-maintenance-title"><h3 id="setup-maintenance-title">Reiniciar configuración de PS5 Connect</h3><p>Se guardarán y verificarán copias privadas antes de quitar el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones del asistente. La dirección de la consola se conserva.</p><div class="actions"><button id="open-reset-setup" type="button" class="danger">Reiniciar configuración</button></div><p id="reset-setup-result" role="status"></p><label for="restore-backup-id">Restaurar un respaldo</label><input id="restore-backup-id" type="text" autocomplete="off" spellcheck="false" placeholder="ps5_connect.setup_backup…"><div class="actions"><button id="open-restore-setup" type="button">Revisar restauración</button></div><p id="restore-setup-result" role="status"></p></section>
-<p class="muted">El panel puede reactivar la consola desde reposo con Uso a distancia. El encendido desde apagado y la prueba final siguen pendientes.</p>
+<p class="muted">Para probar el encendido desde apagado, configura y verifica una identidad Bluetooth con el mando físico apagado.</p>
 </section></main><dialog aria-label="PS5 Connect"></dialog><dialog id="pad-dialog" aria-label="Mando PS5 Connect"></dialog><dialog id="remove-controller-dialog" aria-labelledby="remove-controller-title"><h2 id="remove-controller-title">Quitar identidad del mando</h2><p id="remove-controller-description"></p><p>La identidad se moverá íntegra a un archivo privado comprobado. Dejará de estar disponible para controlar la consola.</p><p id="remove-controller-status" role="status"></p><div class="actions"><button id="cancel-remove-controller" type="button">Cancelar</button><button id="confirm-remove-controller" type="button" class="primary">Archivar y quitar</button></div></dialog><dialog id="remove-rp-dialog" aria-labelledby="remove-rp-title"><h2 id="remove-rp-title">Quitar Uso a distancia</h2><p id="remove-rp-description"></p><p>Se guardará y comprobará una copia privada de las credenciales antes de quitar este perfil. Podrás emparejarlo de nuevo con otro PIN.</p><p id="remove-rp-status" role="status"></p><div class="actions"><button id="cancel-remove-rp" type="button">Cancelar</button><button id="confirm-remove-rp" type="button" class="primary">Respaldar y quitar</button></div></dialog><dialog id="reset-setup-dialog" aria-labelledby="reset-setup-title"><h2 id="reset-setup-title">Reiniciar configuración</h2><p>Se respaldarán y quitarán el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones del asistente. Tendrás que configurarlos de nuevo. La dirección de la consola seguirá guardada.</p><p id="reset-setup-status" role="status"></p><div class="actions"><button id="cancel-reset-setup" type="button">Cancelar</button><button id="confirm-reset-setup" type="button" class="primary">Respaldar y reiniciar</button></div></dialog><dialog id="restore-setup-dialog" aria-labelledby="restore-setup-title"><h2 id="restore-setup-title">Restaurar configuración</h2><p id="restore-setup-description"></p><p>Se restaurarán el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones guardadas en ese respaldo. Se respaldarán primero la configuración y los emparejamientos locales actuales.</p><p id="restore-setup-status" role="status"></p><div class="actions"><button id="cancel-restore-setup" type="button">Cancelar</button><button id="confirm-restore-setup" type="button" class="primary">Restaurar respaldo</button></div></dialog><dialog id="jailbreak-ready-dialog" aria-label="Preparar PS5Upload"><h2>Consola liberada</h2><p>Para continuar, la PS5 debe estar encendida y liberada, con el cargador ELF activo. Al confirmar, PS5 Connect iniciará PS5Upload desde su release oficial solo si todavía no responde.</p><p id="jailbreak-ready-status" role="status"></p><div id="ava-pairing" hidden><p>PS5Upload necesita emparejarse con Home Assistant. Abre su ventana de emparejamiento en la consola e introduce aquí el código de seis dígitos.</p><label for="ava-pairing-code">Código de PS5Upload</label><input id="ava-pairing-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off"><div class="actions"><button id="finish-ava-pairing" type="button" class="primary">Emparejar PS5Upload</button></div></div><div class="actions"><button id="close-jailbreak-ready" type="button">Cerrar</button><button id="confirm-jailbreak-ready" type="button" class="primary">Ya tengo mi consola liberada</button></div></dialog>`;
     this.q = s => root.querySelector(s);
     this.q("input").oninput = () => this.grid();
@@ -267,6 +267,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#confirm-jailbreak-ready").onclick = () => this.confirmJailbreakReady();
     this.q("#finish-ava-pairing").onclick = () => this.finishAvaPairing();
     this.q("#prepare-user").onclick = () => this.prepareSetupUser();
+    this.q("#rp-code-profile").onclick = () => this.showSetupPasscode();
     this.q("#rp-profile").oninput = () => this.validateRemotePlay();
     this.q("#rp-account").oninput = () => this.validateRemotePlay();
     this.q("#rp-pin").oninput = () => this.validateRemotePlay();
@@ -305,7 +306,12 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         this.setupChoice={uid:uid?Number(uid):null,
           title_id:this.q("#setup-title").value||null,
           switch_entity_id:this.q("#setup-switch").value};
-        if(id==="setup-user")this.q("#prepare-user-status").textContent="";
+        if(id==="setup-user"){
+          this.q("#prepare-user-status").textContent="";
+          this.q("#rp-pin").value="";
+          this.rpPasscode="";
+          this.renderSetupPasscode();
+        }
         if(id==="setup-switch")this.q("#save-switch-status").textContent="";
         this.q("#setup-notice").textContent="";
         this.validateSetup();
@@ -591,6 +597,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       titleSelect.append(this.setupOption(selectedTitle,"Título guardado ya no disponible · "+selectedTitle,true));
     titleSelect.value=selectedTitle;
     this.renderSetupSwitches(true);
+    this.renderSetupPasscode();
     this.validateSetup();
   }
   validateSetup(){
@@ -675,9 +682,33 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         throw new Error("El perfil no quedó verificado");
       this.setupUsers=this.setupUsers.map(item=>item.uid===uid?user:item);
       this.setupStored={...(this.setupStored||{}),uid};
-      this.q("#prepare-user-status").textContent="Perfil verificado. Registra Uso a distancia.";
+      const status=this.q("#prepare-user-status");
+      status.textContent="Perfil verificado. Comprobando Uso a distancia…";
       this.renderSetup();
-      if(this.setupChoice?.uid===uid)this.showSetupStep("rp");
+      if(this.setupChoice?.uid!==uid)return;
+      const target="user_"+uid;
+      if(this.remotePlayReady&&this.remotePlayProfile===target){
+        status.textContent="Perfil y Uso a distancia verificados.";
+        this.showSetupStep("application");
+        return;
+      }
+      if((this.remotePlayProfiles||[]).includes(target)){
+        status.textContent="Hay un emparejamiento local anterior para este perfil. Revísalo antes de continuar.";
+        this.q("#rp-status").textContent="Quita el emparejamiento anterior si ya no corresponde a este perfil y vuelve a registrarlo.";
+        this.showSetupStep("rp");
+        return;
+      }
+      status.textContent="Solicitando PIN de Uso a distancia…";
+      if(!await this.generateSetupPin(status)){
+        this.q("#rp-status").textContent=status.textContent;
+        this.showSetupStep("rp");
+        return;
+      }
+      status.textContent="Registrando y verificando Uso a distancia…";
+      if(!await this.pairRemotePlay(status)){
+        this.q("#rp-status").textContent=status.textContent;
+        this.showSetupStep("rp");
+      }
     }catch{
       this.q("#prepare-user-status").textContent="No se pudo validar este perfil. Actualiza los datos y comprueba su estado en la consola.";
     }finally{this.setupPreparing=false;this.validateSetup();}
@@ -720,14 +751,16 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#rp-existing-wrap").hidden=!profiles.length;
   }
   renderSetupPasscode(){
-    const display=this.q("#rp-code-display");display.replaceChildren();
     const map={"1":["←","Izquierda"],"2":["↑","Arriba"],"3":["→","Derecha"],
       "4":["↓","Abajo"],"5":["R1","R1"],"6":["R2","R2"],
       "7":["L1","L1"],"8":["L2","L2"],"9":["△","Triángulo"],"0":["□","Cuadrado"]};
-    if(!this.rpPasscode){display.append(this.node("small","Sin código de acceso"));return;}
-    for(const digit of this.rpPasscode){
-      const item=this.node("span","");item.setAttribute("aria-label",map[digit][1]+" ("+digit+")");
-      item.append(this.node("strong",map[digit][0]),this.node("small",digit));display.append(item);
+    for(const selector of ["#rp-code-display","#rp-code-display-profile"]){
+      const display=this.q(selector);display.replaceChildren();
+      if(!this.rpPasscode){display.append(this.node("small","Sin código de acceso"));continue;}
+      for(const digit of this.rpPasscode){
+        const item=this.node("span","");item.setAttribute("aria-label",map[digit][1]+" ("+digit+")");
+        item.append(this.node("strong",map[digit][0]),this.node("small",digit));display.append(item);
+      }
     }
   }
   async showSetupPasscode(){
@@ -754,10 +787,13 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         this.button("Cerrar",()=>dialog.close()));
     }
   }
-  async generateSetupPin(){
+  async generateSetupPin(output){
     this.validateRemotePlay();
-    const button=this.q("#rp-generate-pin"),status=this.q("#rp-status");
-    if(button.disabled)return;
+    const button=this.q("#rp-generate-pin"),status=output||this.q("#rp-status");
+    if(button.disabled){
+      status.textContent="No se puede solicitar el PIN. Comprueba PS5Upload y la app local, o usa el emparejamiento manual.";
+      return false;
+    }
     this.rpGenerating=true;this.validateRemotePlay();
     status.textContent="Solicitando PIN a la consola…";
     try{
@@ -775,14 +811,22 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       }
       if(!/^[0-9]{8}$/.test(result?.pin||""))throw new Error("PIN no disponible");
       this.q("#rp-pin").value=result.pin;
-      status.textContent="PIN recibido. Comprueba el código de acceso y empareja Uso a distancia.";
-    }catch{status.textContent="No se pudo recibir el PIN automáticamente. Puedes introducir el que muestra la consola.";}
+      status.textContent=output?"PIN recibido. Registrando Uso a distancia…":
+        "PIN recibido. Comprueba el código de acceso y empareja Uso a distancia.";
+      return true;
+    }catch{
+      status.textContent="No se pudo recibir el PIN automáticamente. Introdúcelo en el emparejamiento manual.";
+      return false;
+    }
     finally{this.rpGenerating=false;this.validateRemotePlay();}
   }
-  async pairRemotePlay(){
+  async pairRemotePlay(output){
     this.validateRemotePlay();
-    const button=this.q("#pair-remote-play"),status=this.q("#rp-status");
-    if(button.disabled)return;
+    const button=this.q("#pair-remote-play"),status=output||this.q("#rp-status");
+    if(button.disabled){
+      status.textContent="No se puede registrar Uso a distancia. Revisa el PIN y el estado de la app local.";
+      return false;
+    }
     const manual=this.equipmentStored?.has_jailbreak===false;
     const data={entry_id:this.cfg.entry,pin:this.q("#rp-pin").value.trim(),
       passcode:this.rpPasscode||""};
@@ -794,7 +838,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       const answer=await this.ha.callService("ps5_connect","pair_remote_play",
         data,undefined,true,true);
       const result=this.serviceResult(answer);
-      if(result?.paired!==true||!result.profile)throw new Error("Registro no verificado");
+      if(result?.paired!==true||!result.profile||
+        !manual&&result.profile!=="user_"+this.setupStored?.uid)
+        throw new Error("Registro no verificado");
       this.remotePlayProfile=result.profile;this.remotePlayReady=true;
       if(manual){this.libraryScanComplete=false;this.libraryScanAttempted=false;
         this.libraryScanState="idle";this.libraryScanProgress=null;}
@@ -802,7 +848,11 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.renderRemotePlayProfiles();
       status.textContent="Uso a distancia emparejado con "+result.profile+".";
       this.showSetupStep(manual?"library":"application");
-    }catch{status.textContent="No se pudo verificar Uso a distancia. Revisa el PIN, el perfil y la app local.";}
+      return true;
+    }catch{
+      status.textContent="No se pudo verificar Uso a distancia. Revisa el PIN, el código de acceso y la app local.";
+      return false;
+    }
     finally{this.rpPairing=false;this.validateRemotePlay();this.renderSetupDiagnostics();}
   }
   confirmRemoveRemotePlay(){

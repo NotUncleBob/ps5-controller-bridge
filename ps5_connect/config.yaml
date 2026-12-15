@@ -1,5 +1,5 @@
 name: PS5 Connect
-version: "0.3.2"
+version: "0.3.3"
 slug: ps5_connect
 description: Local PS5 status, Remote Play library and Bluetooth power for PS5 Connect
 arch:
