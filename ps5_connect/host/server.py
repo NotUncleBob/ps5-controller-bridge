@@ -23,7 +23,7 @@ from controllers import (ControllerProfilesError, archive_controller_profile, ch
                          list_controller_profiles, prepare_usb_controller, restore_controller_profile)
 from remote_play import RemotePlay, RemotePlayActionError, RemotePlayError
 
-VERSION = "0.3.18"
+VERSION = "0.3.22"
 NAVIGATION = Path(__file__).with_name("navigation.js").read_text(encoding="utf-8")
 NAVIGATION_HASH = base64.b64encode(hashlib.sha256(NAVIGATION.encode()).digest()).decode()
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
@@ -97,6 +97,9 @@ background:#a2d4ff;color:#071633;font-weight:750;text-align:center;text-decorati
 .primary[hidden]{display:none}.primary:hover{background:#c2e4ff}.small{font-size:14px;color:#c4d1e6}
 .status{margin:22px 0;padding:16px;border-radius:14px;background:#101c31;border:1px solid #344f75}
 .status strong{display:block;font-size:18px}.status span{color:#c4d1e6;font-size:14px}
+button.status{display:block;width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer;border-color:#77baff}
+button.status:hover,button.status:focus-visible{background:#203758;outline:2px solid #a2d4ff}
+button.status .action{display:block;color:#a2d4ff;font-weight:700;margin-top:8px}
 ul{padding-left:22px}li{margin:.65rem 0}
 </style>"""
     return (
@@ -195,16 +198,19 @@ class Handler(BaseHTTPRequestHandler):
                 "not_configured": "Dirección IP pendiente",
             }.get(current["console_state"], "Estado de consola no disponible")
             ip = html.escape(current["console_ip"] or "sin configurar")
+            details = (f'<strong>{html.escape(status)}</strong>'
+                       f'<span>Dirección de la consola: {ip}</span>')
+            if current["console_state"] == "on" and current["console_ip"]:
+                details = (f'<button type="button" class="status" id="detected" data-ip="{ip}">'
+                           f'{details}<span class="action" id="console-action">Abrir PS5 Connect →</span></button>')
+            else:
+                details = f'<div class="status">{details}</div>'
             content = (
                 '<p class="eyebrow">Servicio de conexión</p>'
-                '<p id="instructions">Abre PS5 Connect en el menú lateral de Home Assistant. '
-                'Si no aparece, ve a Ajustes → Dispositivos y servicios y añade '
-                'la integración PS5 Connect con la IP de tu consola.</p>'
+                '<p id="instructions" role="status">Abre PS5 Connect en el menú lateral de Home Assistant. '
+                'Si no aparece, añade la integración desde Dispositivos y servicios.</p>'
+                f'{details}'
                 '<button type="button" class="primary" id="open-panel" hidden></button>'
-                f'<div class="status"><strong>{html.escape(status)}</strong>'
-                f'<span>Dirección de la consola: {ip}</span></div>'
-                '<p class="small">La opción de IP en Ajustes → Apps solo cambia la dirección '
-                'que usa este servicio para consultar el estado. No configura el panel.</p>'
                 '<p class="small"><a href="discover">Buscar consolas en la red local</a></p>'
                 f'<script>{NAVIGATION}</script>'
             )

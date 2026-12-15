@@ -1,12 +1,12 @@
 # PS5 Connect app: estado y descubrimiento
 
-Versión de desarrollo 0.3.18. Esta app ofrece estado DDP, perfiles de Uso a distancia, comprobación de una sesión guardada sin pulsar botones, escaneo gradual de títulos, encendido y pulsaciones breves mediante una identidad Bluetooth ya guardada. La sesión de mando se cierra tras cinco segundos sin actividad o veinte segundos de uso; las operaciones de radio conservan un bloqueo común y restauran el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. La integración de Home Assistant envía únicamente el ELF oficial de PS5Upload tras la confirmación de que la consola ya está liberada y vuelve a comprobar su ausencia antes de enviarlo.
+Versión de desarrollo 0.3.22. Esta app ofrece estado DDP, perfiles de Uso a distancia, comprobación de una sesión guardada sin pulsar botones, escaneo gradual de títulos, encendido y pulsaciones breves mediante una identidad Bluetooth ya guardada. La sesión de mando se cierra tras cinco segundos sin actividad o veinte segundos de uso. Las operaciones de radio conservan un bloqueo común y restauran el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. La integración de Home Assistant envía únicamente el ELF oficial de PS5Upload tras la confirmación de que la consola ya está liberada y vuelve a comprobar su ausencia antes de enviarlo.
 
 ## Configuración
 
 En las opciones de la app, console_ip acepta la IPv4 privada de la PS5. Si está vacío, el estado responde not_configured. Sin respuesta DDP se informa unknown: la consola puede estar apagada, arrancando o incomunicada.
 
-El servicio muestra el estado y permite buscar consolas. Abre **PS5 Connect** en el menú lateral para usar el asistente. Si el panel aún no aparece, ve a **Ajustes → Dispositivos y servicios → Añadir integración**, elige **PS5 Connect** e introduce la misma IP que en la app. Si ya existe la integración, comprueba que esté cargada y tenga habilitado el panel.
+Al abrir el servicio como administrador, si la PS5 de esa dirección está encendida y aún no tiene una entrada de PS5 Connect, la app inicia el alta y abre su asistente. Si la consola ya está registrada, pulsa **PS5 encendida** para abrir su panel. Si el inicio automático falla, toca la tarjeta para reintentar o entra en **Ajustes → Dispositivos y servicios → Añadir integración**. También puedes buscar consolas en la red local.
 
 La API local escucha solamente en 127.0.0.1:8724:
 
