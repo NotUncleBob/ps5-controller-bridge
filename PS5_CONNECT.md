@@ -6,9 +6,9 @@ PS5 Connect reúne en un repositorio de desarrollo la app de Home Assistant, una
 
 | Componente | Disponible ahora | Comprobación |
 | --- | --- | --- |
-| App de Home Assistant `local_ps5_connect` | Estado DDP, perfiles de Uso a distancia, escaneo gradual, encendido y pulsaciones Bluetooth con identidad guardada; archivo reversible de identidades | Código 0.3.9 probado con simulaciones; versión anterior instalada en HAOS; falta instalación y prueba física de 0.3.9 |
+| App de Home Assistant `local_ps5_connect` | Estado DDP, perfiles de Uso a distancia, escaneo gradual, encendido y pulsaciones Bluetooth con identidad guardada; archivo reversible de identidades | Código 0.3.10 probado con simulaciones; versión anterior instalada en HAOS; falta instalación y prueba física de 0.3.10 |
 | Integración `ps5_connect` | Conexión AVA1 a un ayudante PS5Upload ya activo, perfiles, catálogo, entidades y panel | Entrada cargada, 4 perfiles leídos, 92 títulos y 92 carátulas |
-| Panel PS5 Connect | Biblioteca y asistente con rutas de jailbreak y sin jailbreak, verificación Bluetooth, enchufes y pantalla final de configuración lista con prueba de encendido | Sintaxis y flujo simulado comprobados; falta recorrido en HAOS con hardware real |
+| Panel PS5 Connect | Biblioteca y asistente con rutas de jailbreak y sin jailbreak, verificación Bluetooth, enchufes y pantalla final de configuración lista con prueba de encendido; diagnóstico separado de DDP y AVA1 | Sintaxis y flujo simulado comprobados; falta recorrido en HAOS con hardware real |
 | Cliente Remote Play `rp` | Registro local de perfil con PIN y código de acceso; listado de nombres sin claves; retirada y reinicio con copia privada verificada, más restauración | Compiló en la imagen 0.2.0 y pasó sus pruebas C. Falta emparejar y conectar con una consola real |
 | Mando visual | Código local de cuatro botones y sesión Bluetooth en vivo con cola serial | Pruebas simuladas de apertura, dos pulsaciones y cierre; falta comprobar la reacción de la consola real |
 

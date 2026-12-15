@@ -229,7 +229,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <dialog id="verify-controller-dialog" aria-labelledby="verify-controller-title"><h2 id="verify-controller-title">Verificar mando Bluetooth</h2><p id="verify-controller-description"></p><p>Apaga el mando físico antes de iniciar. La app usará brevemente su identidad guardada y devolverá el adaptador Bluetooth al sistema al terminar.</p><p id="verify-controller-status" role="status"></p><div class="actions"><button id="cancel-verify-controller" type="button">Cancelar</button><button id="confirm-verify-controller" type="button" class="primary">Ya apagué el mando · Verificar</button></div></dialog>
 <p id="setup-validation" aria-live="polite"></p><p id="setup-notice" role="status"></p>
 <section class="section" aria-labelledby="setup-diagnostics-title"><h3 id="setup-diagnostics-title">Diagnóstico</h3>
-<dl class="setup-diagnostics"><div><dt>Conexión AVA1</dt><dd id="diag-connection">Pendiente</dd></div><div><dt>Versión de PS5Upload</dt><dd id="diag-version">Pendiente</dd></div><div><dt>App local</dt><dd id="diag-host">Pendiente</dd></div><div><dt>Perfiles</dt><dd id="diag-profiles">Pendiente</dd></div><div><dt>Uso a distancia</dt><dd id="diag-remote-play">Pendiente</dd></div><div><dt>Aplicaciones</dt><dd id="diag-catalog">Pendiente</dd></div><div><dt>Enchufes</dt><dd id="diag-switches">Pendiente</dd></div><div><dt>Mando Bluetooth</dt><dd id="diag-bluetooth">Pendiente</dd></div><div><dt>Encendido</dt><dd id="diag-power">Pendiente</dd></div><div><dt>Elecciones</dt><dd id="diag-selection">Pendiente</dd></div></dl></section>
+<dl class="setup-diagnostics"><div><dt>Consola (DDP)</dt><dd id="diag-console">Pendiente</dd></div><div><dt>Conexión AVA1</dt><dd id="diag-connection">Pendiente</dd></div><div><dt>Versión de PS5Upload</dt><dd id="diag-version">Pendiente</dd></div><div><dt>App local</dt><dd id="diag-host">Pendiente</dd></div><div><dt>Perfiles</dt><dd id="diag-profiles">Pendiente</dd></div><div><dt>Uso a distancia</dt><dd id="diag-remote-play">Pendiente</dd></div><div><dt>Aplicaciones</dt><dd id="diag-catalog">Pendiente</dd></div><div><dt>Enchufes</dt><dd id="diag-switches">Pendiente</dd></div><div><dt>Mando Bluetooth</dt><dd id="diag-bluetooth">Pendiente</dd></div><div><dt>Encendido</dt><dd id="diag-power">Pendiente</dd></div><div><dt>Elecciones</dt><dd id="diag-selection">Pendiente</dd></div></dl></section>
 <section class="setup-card setup-maintenance" aria-labelledby="controller-profile-title"><h3 id="controller-profile-title">Identidades de mandos guardadas</h3><p>Identidades locales disponibles para el control Bluetooth.</p><label for="controller-profile">Identidad</label><select id="controller-profile"><option value="">Sin identidades guardadas</option></select><div class="actions"><button id="open-remove-controller" type="button" class="danger" disabled>Quitar identidad elegida</button></div><p id="controller-profile-status" role="status"></p></section>
 <section class="setup-card setup-maintenance" aria-labelledby="setup-maintenance-title"><h3 id="setup-maintenance-title">Reiniciar configuración de PS5 Connect</h3><p>Se guardarán y verificarán copias privadas antes de quitar el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones del asistente. La dirección de la consola se conserva.</p><div class="actions"><button id="open-reset-setup" type="button" class="danger">Reiniciar configuración</button></div><p id="reset-setup-result" role="status"></p><label for="restore-backup-id">Restaurar un respaldo</label><input id="restore-backup-id" type="text" autocomplete="off" spellcheck="false" placeholder="ps5_connect.setup_backup…"><div class="actions"><button id="open-restore-setup" type="button">Revisar restauración</button></div><p id="restore-setup-result" role="status"></p></section>
 <p class="muted">Para probar el encendido desde apagado, configura y verifica una identidad Bluetooth con el mando físico apagado.</p>
@@ -1085,7 +1085,12 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   }
   renderSetupDiagnostics(){
     const noJailbreak=this.equipmentStored?.has_jailbreak===false;
-    this.q("#diag-connection").textContent=this.online?"En línea":"Sin conexión";
+    this.q("#diag-console").textContent=!this.hostConnection?"Pendiente":
+      this.hostConnection!=="ready"?"App local sin conexión":
+      this.consoleState==="on"?"Encendida":
+      this.consoleState==="rest"?"En reposo":"Sin respuesta DDP";
+    this.q("#diag-connection").textContent=noJailbreak?"No aplica":
+      this.online?"En línea":"Sin conexión";
     const versions=this.ha?.states[this.cfg?.library]?.attributes||{};
     this.q("#diag-version").textContent=noJailbreak?"No aplica":
       !versions.console_version?"Pendiente":versions.update_available===true?
@@ -1538,14 +1543,19 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     try{
       await this.readConsoleState();
     }catch{
+      this.hostConnection="unavailable";
       this.restWakeAvailable=false;this.consoleState="unknown";
-    }finally{this.powerStatusLoading=false;this.renderPower();}
+    }finally{
+      this.powerStatusLoading=false;this.renderPower();
+      if(this.setupActive)this.renderSetupDiagnostics();
+    }
   }
   async readConsoleState(){
     const answer=await this.ha.callService("ps5_connect","setup_status",
       {entry_id:this.cfg.entry},undefined,true,true);
     const status=this.serviceResult(answer);
-    if(status?.host_connection!=="ready")
+    this.hostConnection=status?.host_connection||"unavailable";
+    if(this.hostConnection!=="ready")
       throw new Error("La app local no está vinculada a esta consola");
     this.restWakeAvailable=status?.rest_wake_available===true;
     this.bluetoothStartAvailable=status?.bluetooth_start_available===true;

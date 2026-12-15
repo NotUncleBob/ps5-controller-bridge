@@ -1,10 +1,10 @@
 # PS5 Connect — diseño de la integración
 
-Estado: diseño vigente al 15 de diciembre de 2026. El desarrollo está en `ps5-controller-bridge`, rama `codex/ps5-connect`. La versión 0.3.9 está publicada en esa rama; falta instalarla y probarla en HAOS con la consola real.
+Estado: diseño vigente al 15 de diciembre de 2026. El desarrollo está en `ps5-controller-bridge`, rama `codex/ps5-connect`. La versión 0.3.10 está publicada en esa rama; falta instalarla y probarla en HAOS con la consola real.
 
 ## Estado de implementación (registro previo)
 
-Las observaciones siguientes describen la primera instalación de desarrollo. El código 0.3.9 de este repositorio incluye envío condicional de PS5Upload, encendido Bluetooth con identidad guardada y una sesión de mando en vivo de cinco segundos ociosa y veinte segundos máximos. Se probó con simulaciones; todavía faltan despliegue y prueba física en HAOS. El desarrollo y los cambios se mantienen únicamente en `ps5-controller-bridge`, conforme al alcance indicado por el usuario.
+Las observaciones siguientes describen la primera instalación de desarrollo. El código 0.3.10 de este repositorio incluye envío condicional de PS5Upload, encendido Bluetooth con identidad guardada y una sesión de mando en vivo de cinco segundos ociosa y veinte segundos máximos. Se probó con simulaciones; todavía faltan despliegue y prueba física en HAOS. El desarrollo y los cambios se mantienen únicamente en `ps5-controller-bridge`, conforme al alcance indicado por el usuario.
 
 - La app local de Home Assistant y la integración AVA1 de PS5 Connect están instaladas como desarrollo. La app detecta el estado DDP de la consola; la integración y el panel 0.1.2 están cargados.
 - La lectura real devolvió cuatro perfiles, 92 títulos con inventario completo y 92 carátulas. El panel muestra biblioteca y perfiles.
