@@ -165,7 +165,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 </style>
 <main>
 <header><h1>PS5<span> Connect</span></h1><div class="row"><button id="status" type="button"></button></div></header>
-<div id="main-tabs" role="tablist" aria-label="Secciones de PS5 Connect"><button id="tab-panel" type="button" role="tab" aria-selected="true" class="selected">Panel</button><button id="tab-setup" type="button" role="tab" aria-selected="false">Configuración</button></div>
+<div id="main-tabs" role="tablist" aria-label="Secciones de PS5 Connect"><button id="tab-panel" type="button" role="tab" aria-controls="panel-view" aria-selected="true" class="selected">Panel</button><button id="tab-setup" type="button" role="tab" aria-controls="setup-view" aria-selected="false" tabindex="-1">Configuración</button></div>
 <div id="panel-view" role="tabpanel" aria-labelledby="tab-panel">
 <div id="power" class="actions"></div>
 <div id="notice" role="status"></div>
@@ -199,6 +199,13 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#pad-dialog").addEventListener("close", event => event.target.replaceChildren());
     this.q("#tab-panel").onclick = () => this.showView("panel");
     this.q("#tab-setup").onclick = () => this.showView("setup");
+    this.q("#main-tabs").onkeydown = event => {
+      if(!this.ha?.user?.is_admin||!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
+      event.preventDefault();
+      const target=event.key==="Home"?"panel":event.key==="End"?"setup":this.setupActive?"panel":"setup";
+      this.showView(target);
+      this.q("#tab-"+target).focus();
+    };
     this.q("#refresh-setup").onclick = () => this.loadSetup(true);
     this.q("#save-setup").onclick = () => this.saveSetup();
     for(const id of ["setup-user","setup-title","setup-switch"]){
@@ -227,6 +234,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       const button=this.q("#tab-"+name),selected=name===view;
       button.classList.toggle("selected",selected);
       button.setAttribute("aria-selected",String(selected));
+      button.tabIndex=selected?0:-1;
     }
     if(this.setupActive){
       this.renderSetupSwitches();
@@ -334,7 +342,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         switch_entity_id:saved.switch_entity_id||""};
       this.q("#setup-notice").textContent="Elecciones guardadas en Home Assistant.";
     }catch{
-      this.q("#setup-notice").textContent="No se pudieron guardar las elecciones. Revisa el perfil, el título y el enchufe antes de repetir.";
+      this.q("#setup-notice").textContent="No se guardaron las elecciones. Pulsa Actualizar datos y vuelve a comprobar perfil, aplicación y enchufe.";
     }finally{this.setupSaving=false;this.validateSetup();}
   }
   connectedCallback(){
