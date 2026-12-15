@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import html
 import ipaddress
 import json
@@ -20,7 +22,9 @@ from bluetooth_live import BluetoothLive, BluetoothLiveError
 from controllers import ControllerProfilesError, archive_controller_profile, check_controller_backups, list_controller_profiles, restore_controller_profile
 from remote_play import RemotePlay, RemotePlayActionError, RemotePlayError
 
-VERSION = "0.3.11"
+VERSION = "0.3.12"
+NAVIGATION = Path(__file__).with_name("navigation.js").read_text(encoding="utf-8")
+NAVIGATION_HASH = base64.b64encode(hashlib.sha256(NAVIGATION.encode()).digest()).decode()
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
 RP_DATA = Path(os.environ.get("PS5_CONNECT_RP_DATA", "/data/remote_play"))
 CONTROLLER_DATA = Path(os.environ.get("PS5_CONNECT_CONTROLLER_DATA", "/data/controllers"))
@@ -86,9 +90,9 @@ h1{font-size:clamp(29px,5vw,38px);line-height:1.15;margin:0 0 16px}
 h2{font-size:19px;margin:0 0 8px}p{margin:0 0 14px}
 a{color:#a2d4ff}a:focus-visible{outline:3px solid #81caff;outline-offset:3px}
 .eyebrow{font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#8fc9ff}
-.primary{display:block;margin:22px 0 16px;padding:15px 18px;min-height:52px;border-radius:13px;
+.primary{display:block;width:100%;font:inherit;cursor:pointer;border:0;margin:22px 0 16px;padding:15px 18px;min-height:52px;border-radius:13px;
 background:#a2d4ff;color:#071633;font-weight:750;text-align:center;text-decoration:none}
-.primary:hover{background:#c2e4ff}.small{font-size:14px;color:#c4d1e6}
+.primary[hidden]{display:none}.primary:hover{background:#c2e4ff}.small{font-size:14px;color:#c4d1e6}
 .status{margin:22px 0;padding:16px;border-radius:14px;background:#101c31;border:1px solid #344f75}
 .status strong{display:block;font-size:18px}.status span{color:#c4d1e6;font-size:14px}
 ul{padding-left:22px}li{margin:.65rem 0}
@@ -116,7 +120,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         if content_type.startswith("text/html"):
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'none'; style-src 'unsafe-inline'; "
+                             f"script-src 'sha256-{NAVIGATION_HASH}'; base-uri 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -189,18 +195,16 @@ class Handler(BaseHTTPRequestHandler):
             ip = html.escape(current["console_ip"] or "sin configurar")
             content = (
                 '<p class="eyebrow">Servicio de conexión</p>'
-                '<p>Esta pantalla comprueba el estado de la consola. La biblioteca, '
-                'los perfiles y la configuración están en el panel principal.</p>'
-                '<a class="primary" href="/ps5-connect-dashboard" target="_top">'
-                'Abrir panel PS5 Connect</a>'
-                '<p class="small">En el panel, abre <strong>Panel</strong> para ver la biblioteca '
-                'y <strong>Configuración</strong> para elegir perfil, aplicación y enchufe. '
-                'También puedes encontrarlo en el menú lateral de Home Assistant.</p>'
+                '<p id="instructions">Abre PS5 Connect en el menú lateral de Home Assistant. '
+                'Si no aparece, ve a Ajustes → Dispositivos y servicios y añade '
+                'la integración PS5 Connect con la IP de tu consola.</p>'
+                '<button type="button" class="primary" id="open-panel" hidden></button>'
                 f'<div class="status"><strong>{html.escape(status)}</strong>'
                 f'<span>Dirección de la consola: {ip}</span></div>'
                 '<p class="small">La opción de IP en Ajustes → Apps solo cambia la dirección '
                 'que usa este servicio para consultar el estado. No configura el panel.</p>'
                 '<p class="small"><a href="discover">Buscar consolas en la red local</a></p>'
+                f'<script>{NAVIGATION}</script>'
             )
             self.send_bytes(200, page("PS5 Connect", content), "text/html; charset=utf-8")
         elif route == "/discover":
