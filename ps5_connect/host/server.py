@@ -19,10 +19,11 @@ from library_scan import SlowLibrary
 from lab_import import available as available_lab_profiles, import_profile as import_lab_profile
 from bluetooth_power import BluetoothPower
 from bluetooth_live import BluetoothLive, BluetoothLiveError
-from controllers import ControllerProfilesError, archive_controller_profile, check_controller_backups, list_controller_profiles, restore_controller_profile
+from controllers import (ControllerProfilesError, archive_controller_profile, check_controller_backups,
+                         list_controller_profiles, prepare_usb_controller, restore_controller_profile)
 from remote_play import RemotePlay, RemotePlayActionError, RemotePlayError
 
-VERSION = "0.3.15"
+VERSION = "0.3.18"
 NAVIGATION = Path(__file__).with_name("navigation.js").read_text(encoding="utf-8")
 NAVIGATION_HASH = base64.b64encode(hashlib.sha256(NAVIGATION.encode()).digest()).decode()
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
@@ -38,6 +39,7 @@ CAPABILITIES = {
     "remote_play": False,
     "rest_wake": False,
     "controller_profiles": True,
+    "controller_usb": True,
     "library_scan": False,
     "bluetooth": False,
     "controller_live": False,
@@ -231,7 +233,7 @@ class Handler(BaseHTTPRequestHandler):
                          "/api/bt/live/open", "/api/bt/live/press", "/api/bt/live/close",
                          "/api/rp/reset", "/api/rp/restore", "/api/controllers/archive",
                          "/api/controllers/restore", "/api/controllers/check-backups",
-                         "/api/controllers/lab/import"):
+                         "/api/controllers/lab/import", "/api/controllers/usb/prepare"):
             self.send_json({"ok": False, "error": "not_found"}, 404)
             return
         try:
@@ -311,6 +313,10 @@ class Handler(BaseHTTPRequestHandler):
                     index=selected["index"])
                 result = {"confirmed": confirmation["confirmed"],
                           "title_id": title_id}
+            elif route == "/api/controllers/usb/prepare":
+                if not configured_ip() or request.get("console_ip") != configured_ip():
+                    raise ValueError("The local app is configured for another console")
+                result = prepare_usb_controller(CONTROLLER_DATA)
             elif route == "/api/controllers/check-backups":
                 result = {"names": check_controller_backups(
                     CONTROLLER_DATA, request.get("backup_ids"))}

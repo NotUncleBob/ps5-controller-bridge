@@ -32,6 +32,8 @@ RUN apk add --no-cache --virtual .rp-build build-base cmake git pkgconf ffmpeg-d
  && rm -rf /src \
  && apk del .rp-build
 
+RUN apk add --no-cache libusb && /opt/ps5ctl/bin/pip install --no-cache-dir pyusb==1.3.1
+
 COPY host /app/host
 COPY third_party/ps5ctl /app/host/ps5ctl
 COPY third_party/PS5CTL-LICENSE-GPL-3.0.txt /licenses/PS5CTL-LICENSE-GPL-3.0.txt

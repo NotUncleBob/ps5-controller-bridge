@@ -44,6 +44,32 @@ class DdpTests(unittest.TestCase):
 
 
 class ControllerArchiveTests(unittest.TestCase):
+    def test_usb_read_is_idempotent_and_reports_no_private_fields(self):
+        from ps5ctl.bt import ds4_usb, records
+        root = Path("/data/controllers")
+        info = {"address": "private", "paired_host": "console"}
+        with (mock.patch.object(ds4_usb, "read", return_value=(info, {})),
+              mock.patch.object(controllers.Path, "is_symlink", return_value=False),
+              mock.patch.object(controllers.Path, "iterdir", return_value=[]),
+              mock.patch.object(controllers.Path, "exists", return_value=False),
+              mock.patch.object(controllers, "list_controller_profiles", return_value=[]) as rows,
+              mock.patch.object(records, "check_identity", return_value=(info, None)),
+              mock.patch.object(records, "save_identity") as save):
+            result = controllers.prepare_usb_controller(root)
+            self.assertEqual(result, {"prepared": True, "profile": {
+                "type": "dualshock4", "format": "ps5ctl", "name": "ds4-usb", "has_record": False}})
+            rows.return_value = [result["profile"]]
+            self.assertEqual(controllers.prepare_usb_controller(root), result)
+            save.assert_called_once_with(root.parent, "ds4-usb", info, {}, replace=False)
+
+    def test_usb_unpaired_pad_is_not_saved(self):
+        from ps5ctl.bt import ds4_usb, records
+        with (mock.patch.object(ds4_usb, "read", return_value=({"paired_host": None}, {})),
+              mock.patch.object(records, "save_identity") as save):
+            with self.assertRaisesRegex(controllers.ControllerProfilesError, "usb_not_paired"):
+                controllers.prepare_usb_controller(Path("/data/controllers"))
+            save.assert_not_called()
+
     def test_lists_native_ps5ctl_identity_without_secret_fields(self):
         root = Path("/data/controllers")
         folder = root / "ds4"

@@ -29,6 +29,45 @@ class ControllerProfilesError(ValueError):
     """Controller profile storage is not safe to inspect."""
 
 
+def prepare_usb_controller(root: Path) -> dict:
+    """Read one DS4, retaining previously saved profiles and their pairing state."""
+    from ps5ctl.bt import ds4_usb
+    from ps5ctl.bt.records import check_identity, save_identity
+
+    if root.name != "controllers" or root.is_symlink():
+        raise ControllerProfilesError("Invalid controller storage")
+    with _lock:
+        try:
+            info, features = ds4_usb.read()
+        except (ValueError, OSError) as exc:
+            raise ControllerProfilesError("usb_read_failed") from exc
+        if not info.get("paired_host"):
+            raise ControllerProfilesError("usb_not_paired")
+        for row in list_controller_profiles(root):
+            if row["type"] != "dualshock4" or row["format"] != "ps5ctl":
+                continue
+            folder = root / row["name"]
+            try:
+                if any(file.is_symlink() for file in folder.iterdir()):
+                    continue
+                existing, _ = check_identity(folder, need_record=False)
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if (existing.get("address") == info["address"]
+                    and existing.get("paired_host") == info["paired_host"]):
+                return {"prepared": True, "profile": row}
+        # The lab importer may still need its original name later.
+        name = "ds4-usb"
+        suffix = 1
+        while (root / name).exists() or (root / name).is_symlink():
+            suffix += 1
+            name = f"ds4-usb-{suffix}"
+        save_identity(root.parent, name, info, features, replace=False)
+        check_identity(root / name, need_record=False)
+        return {"prepared": True, "profile": {"name": name, "type": "dualshock4",
+                "format": "ps5ctl", "has_record": False}}
+
+
 def list_controller_profiles(root: Path) -> list[dict]:
     """Return only display metadata; never include addresses, keys or HID reports."""
     root = Path(root)
