@@ -143,6 +143,13 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 #main-tabs{display:flex;gap:8px;margin:22px 0 4px}
 #main-tabs button{min-height:42px}
 #setup-view{margin-top:26px}
+#setup-tools{gap:6px}
+#setup-tools button{padding:10px 12px}
+#open-maintenance{min-width:42px}
+#maintenance-dialog{width:min(700px,94vw);max-height:88dvh;overflow:auto;padding:18px;overflow-wrap:anywhere}
+#maintenance-dialog>header{position:sticky;top:-18px;z-index:1;background:#14223c;padding:12px 0}
+#maintenance-dialog>p{margin-top:14px}
+#setup-notice:empty,#equipment-notice:empty{display:none}
 #setup-view>p{margin-top:10px;max-width:760px}
 #setup-stages{display:flex;flex-wrap:nowrap;gap:7px;overflow-x:auto;padding:8px 0 12px;max-width:760px}
 #setup-stages button{white-space:nowrap;flex:none}
@@ -194,9 +201,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 @media(max-width:640px){#pad-dialog{padding:8px}#controller-ui .actions button{min-height:44px}}
 </style>
 <main>
-<header><h1>PS5<span> Connect</span></h1><div class="row"><button id="status" type="button"></button></div></header>
-<div id="main-tabs" role="tablist" aria-label="Secciones de PS5 Connect"><button id="tab-panel" type="button" role="tab" aria-controls="panel-view" aria-selected="true" class="selected">Panel</button><button id="tab-setup" type="button" role="tab" aria-controls="setup-view" aria-selected="false" tabindex="-1">Configuración</button></div>
-<div id="panel-view" role="tabpanel" aria-labelledby="tab-panel">
+<header><h1>PS5<span> Connect</span></h1><div class="row"><button id="status" type="button" hidden></button></div></header>
+<p id="setup-pending" class="section muted" role="status">Comprobando configuración…</p>
+<div id="main-tabs" role="tablist" aria-label="Secciones de PS5 Connect" hidden><button id="tab-panel" type="button" role="tab" aria-controls="panel-view" aria-selected="false" tabindex="-1" hidden>Panel</button><button id="tab-setup" type="button" role="tab" aria-controls="setup-view" aria-selected="false" tabindex="-1">Configuración</button></div>
+<div id="panel-view" role="tabpanel" aria-labelledby="tab-panel" hidden>
 <div id="release" role="status" hidden><div><strong id="release-title"></strong><small id="release-detail"></small></div><a class="release-link" href="https://github.com/phantomptr/ps5upload/releases" target="_blank" rel="noopener noreferrer">Ver versión</a></div>
 <div id="power" class="actions"></div>
 <div id="releases-footer"><a class="release-link" href="https://github.com/phantomptr/ps5upload/releases" target="_blank" rel="noopener noreferrer">Ver versiones de PS5Upload</a></div>
@@ -211,7 +219,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <nav><button id="all" class="selected">Todos</button><button id="recent">Recientes</button><input type="search" placeholder="Buscar por nombre o ID" aria-label="Buscar juegos"></nav>
 <div id="games"></div></section></div>
 <section id="setup-view" role="tabpanel" aria-labelledby="tab-setup" hidden>
-<div class="row"><h2>Configuración</h2><button id="refresh-setup" type="button">Actualizar datos</button></div>
+<div class="row"><h2>Configuración</h2><div class="actions" id="setup-tools"><button id="refresh-setup" type="button">Actualizar datos</button><button id="open-maintenance" type="button" aria-label="Más opciones de configuración" aria-haspopup="dialog">•••</button></div></div>
 <nav id="setup-stages" aria-label="Pasos de configuración"></nav>
 <section id="equipment-card" class="setup-card equipment-card" aria-labelledby="equipment-title"><h3 id="equipment-title">Equipamiento</h3>
 <label for="equipment-jailbreak">¿Quieres iniciar con jailbreak?</label><select id="equipment-jailbreak"><option value="">Elige una opción</option><option value="yes">Sí</option><option value="no">No</option></select>
@@ -227,12 +235,16 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 </div>
 <section id="setup-summary" class="setup-card" hidden><h3 id="setup-success-title">Configuración lista</h3><p>Apaga la consola y espera a que termine. Después pulsa Encender para probar la configuración completa.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
 <dialog id="verify-controller-dialog" aria-labelledby="verify-controller-title"><h2 id="verify-controller-title">Verificar mando Bluetooth</h2><p id="verify-controller-description"></p><p>Apaga el mando físico antes de iniciar. La app usará brevemente su identidad guardada y devolverá el adaptador Bluetooth al sistema al terminar.</p><p id="verify-controller-status" role="status"></p><div class="actions"><button id="cancel-verify-controller" type="button">Cancelar</button><button id="confirm-verify-controller" type="button" class="primary">Ya apagué el mando · Verificar</button></div></dialog>
-<p id="setup-validation" aria-live="polite"></p><p id="setup-notice" role="status"></p>
-<section class="section" aria-labelledby="setup-diagnostics-title"><h3 id="setup-diagnostics-title">Diagnóstico</h3>
+<p id="setup-notice" role="status"></p>
+<dialog id="maintenance-dialog" aria-labelledby="maintenance-title">
+<header><h2 id="maintenance-title">Más opciones</h2><button type="button" id="close-maintenance">Cerrar</button></header>
+<section class="section" id="diagnostics" aria-labelledby="setup-diagnostics-title" hidden><h3 id="setup-diagnostics-title">Diagnóstico</h3>
+<p id="setup-validation" aria-live="polite"></p>
 <dl class="setup-diagnostics"><div><dt>Consola (DDP)</dt><dd id="diag-console">Pendiente</dd></div><div><dt>Conexión AVA1</dt><dd id="diag-connection">Pendiente</dd></div><div><dt>Versión de PS5Upload</dt><dd id="diag-version">Pendiente</dd></div><div><dt>App local</dt><dd id="diag-host">Pendiente</dd></div><div><dt>Perfiles</dt><dd id="diag-profiles">Pendiente</dd></div><div><dt>Uso a distancia</dt><dd id="diag-remote-play">Pendiente</dd></div><div><dt>Aplicaciones</dt><dd id="diag-catalog">Pendiente</dd></div><div><dt>Enchufes</dt><dd id="diag-switches">Pendiente</dd></div><div><dt>Mando Bluetooth</dt><dd id="diag-bluetooth">Pendiente</dd></div><div><dt>Encendido</dt><dd id="diag-power">Pendiente</dd></div><div><dt>Elecciones</dt><dd id="diag-selection">Pendiente</dd></div></dl></section>
 <section class="setup-card setup-maintenance" aria-labelledby="controller-profile-title"><h3 id="controller-profile-title">Identidades de mandos guardadas</h3><p>Identidades locales disponibles para el control Bluetooth.</p><label for="controller-profile">Identidad</label><select id="controller-profile"><option value="">Sin identidades guardadas</option></select><div class="actions"><button id="open-remove-controller" type="button" class="danger" disabled>Quitar identidad elegida</button></div><p id="controller-profile-status" role="status"></p></section>
 <section class="setup-card setup-maintenance" aria-labelledby="setup-maintenance-title"><h3 id="setup-maintenance-title">Reiniciar configuración de PS5 Connect</h3><p>Se guardarán y verificarán copias privadas antes de quitar el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones del asistente. La dirección de la consola se conserva.</p><div class="actions"><button id="open-reset-setup" type="button" class="danger">Reiniciar configuración</button></div><p id="reset-setup-result" role="status"></p><label for="restore-backup-id">Restaurar un respaldo</label><input id="restore-backup-id" type="text" autocomplete="off" spellcheck="false" placeholder="ps5_connect.setup_backup…"><div class="actions"><button id="open-restore-setup" type="button">Revisar restauración</button></div><p id="restore-setup-result" role="status"></p></section>
 <p class="muted">Para probar el encendido desde apagado, configura y verifica una identidad Bluetooth con el mando físico apagado.</p>
+</dialog>
 </section></main><dialog aria-label="PS5 Connect"></dialog><dialog id="pad-dialog" aria-label="Mando PS5 Connect"></dialog><dialog id="remove-controller-dialog" aria-labelledby="remove-controller-title"><h2 id="remove-controller-title">Quitar identidad del mando</h2><p id="remove-controller-description"></p><p>La identidad se moverá íntegra a un archivo privado comprobado. Dejará de estar disponible para controlar la consola.</p><p id="remove-controller-status" role="status"></p><div class="actions"><button id="cancel-remove-controller" type="button">Cancelar</button><button id="confirm-remove-controller" type="button" class="primary">Archivar y quitar</button></div></dialog><dialog id="remove-rp-dialog" aria-labelledby="remove-rp-title"><h2 id="remove-rp-title">Quitar Uso a distancia</h2><p id="remove-rp-description"></p><p>Se guardará y comprobará una copia privada de las credenciales antes de quitar este perfil. Podrás emparejarlo de nuevo con otro PIN.</p><p id="remove-rp-status" role="status"></p><div class="actions"><button id="cancel-remove-rp" type="button">Cancelar</button><button id="confirm-remove-rp" type="button" class="primary">Respaldar y quitar</button></div></dialog><dialog id="reset-setup-dialog" aria-labelledby="reset-setup-title"><h2 id="reset-setup-title">Reiniciar configuración</h2><p>Se respaldarán y quitarán el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones del asistente. Tendrás que configurarlos de nuevo. La dirección de la consola seguirá guardada.</p><p id="reset-setup-status" role="status"></p><div class="actions"><button id="cancel-reset-setup" type="button">Cancelar</button><button id="confirm-reset-setup" type="button" class="primary">Respaldar y reiniciar</button></div></dialog><dialog id="restore-setup-dialog" aria-labelledby="restore-setup-title"><h2 id="restore-setup-title">Restaurar configuración</h2><p id="restore-setup-description"></p><p>Se restaurarán el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones guardadas en ese respaldo. Se respaldarán primero la configuración y los emparejamientos locales actuales.</p><p id="restore-setup-status" role="status"></p><div class="actions"><button id="cancel-restore-setup" type="button">Cancelar</button><button id="confirm-restore-setup" type="button" class="primary">Restaurar respaldo</button></div></dialog><dialog id="jailbreak-ready-dialog" aria-label="Preparar PS5Upload"><h2>Consola liberada</h2><p>Para continuar, la PS5 debe estar encendida y liberada, con el cargador ELF activo. Al confirmar, PS5 Connect iniciará PS5Upload desde su release oficial solo si todavía no responde.</p><p id="jailbreak-ready-status" role="status"></p><div id="ava-pairing" hidden><p>PS5Upload necesita emparejarse con Home Assistant. Abre su ventana de emparejamiento en la consola e introduce aquí el código de seis dígitos.</p><label for="ava-pairing-code">Código de PS5Upload</label><input id="ava-pairing-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off"><div class="actions"><button id="finish-ava-pairing" type="button" class="primary">Emparejar PS5Upload</button></div></div><div class="actions"><button id="close-jailbreak-ready" type="button">Cerrar</button><button id="confirm-jailbreak-ready" type="button" class="primary">Ya tengo mi consola liberada</button></div></dialog>`;
     this.q = s => root.querySelector(s);
     this.q("input").oninput = () => this.grid();
@@ -247,13 +259,15 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#tab-panel").onclick = () => this.showView("panel");
     this.q("#tab-setup").onclick = () => this.showView("setup");
     this.q("#main-tabs").onkeydown = event => {
-      if(!this.ha?.user?.is_admin||!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
+      if(!this.panelReady||!this.ha?.user?.is_admin||!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
       event.preventDefault();
       const target=event.key==="Home"?"panel":event.key==="End"?"setup":this.setupActive?"panel":"setup";
       this.showView(target);
       this.q("#tab-"+target).focus();
     };
     this.q("#refresh-setup").onclick = () => this.loadSetup(true);
+    this.q("#open-maintenance").onclick = () => this.q("#maintenance-dialog").showModal();
+    this.q("#close-maintenance").onclick = () => this.q("#maintenance-dialog").close();
     this.q("#open-reset-setup").onclick = () => {
       this.q("#reset-setup-status").textContent="";
       this.q("#reset-setup-dialog").showModal();
@@ -553,10 +567,13 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.showSetupStep("profile");
   }
   showView(view){
+    if(view==="panel"&&!this.panelReady)return;
     if(view==="setup"&&!this.ha?.user?.is_admin)return;
     this.setupActive=view==="setup";
-    this.q("#panel-view").hidden=this.setupActive;
+    this.q("#panel-view").hidden=view!=="panel";
     this.q("#setup-view").hidden=!this.setupActive;
+    this.q("#setup-pending").hidden=view!=="pending";
+    if(!this.setupActive)this.q("#maintenance-dialog").close();
     for(const name of ["panel","setup"]){
       const button=this.q("#tab-"+name),selected=name===view;
       button.classList.toggle("selected",selected);
@@ -564,9 +581,26 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       button.tabIndex=selected?0:-1;
     }
     if(this.setupActive){
+      if(!this.setupLoaded)this.renderSetupSteps();
       this.renderSetupSwitches();
       if(!this.setupLoaded&&!this.setupLoading)void this.loadSetup();
-    }else void this.loadPanelPowerStatus(true);
+    }else if(view==="panel")void this.loadPanelPowerStatus(true);
+  }
+  syncAccess(ready,admin){
+    if(this.panelReady===ready&&this.setupAdmin===admin)return;
+    this.panelReady=ready;
+    this.setupAdmin=admin;
+    this.q("#status").hidden=!ready;
+    this.q("#diagnostics").hidden=!ready;
+    this.q("#main-tabs").hidden=!ready||!admin;
+    this.q("#tab-panel").hidden=!ready;
+    this.q("#tab-setup").hidden=!admin;
+    if(!ready){
+      this.q("#setup-pending").textContent="Un administrador debe terminar la configuración de PS5 Connect.";
+      if(!admin||!this.setupActive)this.showView(admin?"setup":"pending");
+    }else if(!this.setupActive||!admin){
+      this.showView("panel");
+    }
   }
   setupOption(value,label,disabled=false){
     const option=this.node("option",label);option.value=String(value);option.disabled=disabled;
@@ -1138,7 +1172,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.catalogLoading=false;this.catalogLoaded=false;
     this.setupCatalogComplete=false;this.setupTitles=[];
     this.q("#refresh-setup").disabled=true;
-    this.q("#setup-notice").textContent="Leyendo perfiles…";
+    this.q("#setup-notice").textContent="";
     this.validateSetup();
     try{
       const data={entry_id:this.cfg.entry};
@@ -1204,17 +1238,18 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         }
         this.setupLoaded=true;this.renderSetup();
         this.setupStep=this.suggestedSetupStep();this.renderSetupSteps();
-        this.q("#setup-notice").textContent=this.remotePlayReady?"":
+        this.q("#setup-notice").textContent=this.remotePlayReady||this.setupStep!=="rp"?"":
           this.remotePlayAvailable?
             "Introduce los datos del perfil y el PIN para registrar Uso a distancia.":
             "Inicia la app PS5 Connect para registrar Uso a distancia.";
         return;
       }
-      if(selection?.ava_paired===false){
+      if(typeof selection?.has_jailbreak!=="boolean"||selection.ava_paired===false){
         this.setupLoaded=false;
         this.setupStep="equipment";this.renderSetupSteps();
         this.q("#setup-notice").textContent=
-          "Empareja PS5Upload después de liberar la consola para cargar perfiles y aplicaciones.";
+          selection?.has_jailbreak===true?
+            "Empareja PS5Upload después de liberar la consola para cargar perfiles y aplicaciones.":"";
         return;
       }
       const users=await this.ha.callService("ps5_connect","users",data,undefined,true,true);
@@ -1464,17 +1499,18 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.ha=ha;
     if (!this.cfg || !ha) return;
     if (this.menu) { this.menu.hass=ha; this.menu.narrow=this.mobile; }
-    this.q("#tab-setup").hidden=!ha.user?.is_admin;
-    if(this.setupActive&&!ha.user?.is_admin)this.showView("panel");
-    if(this.setupActive)this.renderSetupSwitches();
     const p=ha.states[this.cfg.player], s=ha.states[this.cfg.library], r=ha.states[this.cfg.recent];
+    const ready=ha.states[this.cfg.setup]?.state==="ready";
+    this.online=!!p && !["unknown","unavailable","off"].includes(p.state);
+    this.syncAccess(ready,ha.user?.is_admin===true);
+    if(this.setupActive)this.renderSetupSwitches();
     const startState=this.cfg.start_button?ha.states[this.cfg.start_button]:null;
-    if(!this.setupActive&&ha.user?.is_admin)void this.loadPanelPowerStatus();
-    const signature=[p,s,r,startState,ha.user?.is_admin];
+    if(ready&&!this.setupActive&&ha.user?.is_admin)void this.loadPanelPowerStatus();
+    const signature=[p,s,r,startState,ha.user?.is_admin,ready];
     if(this.last && signature.every((e,i)=>this.last[i]===e))return;
     this.last=signature;
-    this.online=!!p && !["unknown","unavailable","off"].includes(p.state);
     if(this.setupActive)this.validateSetup();
+    if(!ready)return;
     this.profileOnline=this.online && !!s?.attributes?.profiles_available && !!ha.user?.is_admin;
     if(!this.profileOnline && this.wasProfileOnline){
       this.profiles=null;this.profilesLoaded=false;this.pin=null;this.pinLoaded=false;
@@ -1506,7 +1542,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       try {localStorage.setItem(key, JSON.stringify(this.history))} catch {}
     }
     if (this.pendingTitle && (!this.online || !this.games.has(this.pendingTitle))) {
-      this.q("dialog").close();
+      this.q('dialog[aria-label="PS5 Connect"]').close();
       this.pendingTitle=null;
     }
     this.renderPower();
@@ -1890,7 +1926,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(!grid.childElementCount)grid.append(this.node("p","Sin títulos para mostrar.","muted"));
   }
   modal(label,title,body){
-    const d=this.q("dialog");d.replaceChildren(this.node("div",label,"tag"),this.node("h2",title),this.node("p",body));
+    const d=this.q('dialog[aria-label="PS5 Connect"]');d.replaceChildren(this.node("div",label,"tag"),this.node("h2",title),this.node("p",body));
     if(!d.open)d.showModal();return d;
   }
   chooseState(id){

@@ -12,7 +12,7 @@ from .ava_wire import address
 
 PATH = "ps5-connect-dashboard"
 MODULE = "/ps5-connect-static/ps5-connect-panel.js"
-PANEL_VERSION = "0.3.10"
+PANEL_VERSION = "0.3.13"
 PANEL_URL = f"{MODULE}?v={PANEL_VERSION}"
 
 
@@ -52,6 +52,8 @@ def schedule_panel(hass, entry):
             "media_player", "ps5_connect", entry.entry_id)
         sensor = registry.async_get_entity_id(
             "sensor", "ps5_connect", entry.entry_id + "_titles")
+        setup = registry.async_get_entity_id(
+            "sensor", "ps5_connect", entry.entry_id + "_setup")
         if not player or not sensor:
             return
         entries = hass.config_entries.async_entries("ps5_connect")
@@ -68,7 +70,7 @@ def schedule_panel(hass, entry):
             else f"PS5 Connect · {entry.title}",
             sidebar_icon="mdi:controller-classic", module_url=PANEL_URL,
             config={"entry": entry.entry_id, "player": player, "library": sensor,
-                    "art": "/ps5-connect-art",
+                    "setup": setup, "art": "/ps5-connect-art",
                     "start_button": _start_button(hass, registry, entry)},
             require_admin=False,
         )

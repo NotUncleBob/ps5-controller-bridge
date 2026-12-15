@@ -4,10 +4,38 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .release_status import RELEASES_URL, newer
+from .setup import panel_ready
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([Library(entry)])
+    async_add_entities([Library(entry), SetupState(entry)])
+
+
+class SetupState(CoordinatorEntity, SensorEntity):
+    """Expose only readiness to all viewers, even with the console powered off."""
+
+    def __init__(self, entry):
+        super().__init__(entry.runtime_data)
+        self._attr_unique_id = entry.entry_id + "_setup"
+        self._attr_name = entry.title + " setup"
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.config_entry.add_update_listener(self._changed))
+
+    async def _changed(self, hass, entry):
+        self.async_write_ha_state()
+
+    @property
+    def available(self):
+        return True
+
+    @property
+    def native_value(self):
+        ready = panel_ready(self.coordinator.config_entry.options,
+                            paired=self.coordinator.engine is not None,
+                            library=self.coordinator.library)
+        return "ready" if ready else "pending"
 
 
 class Library(CoordinatorEntity, SensorEntity):

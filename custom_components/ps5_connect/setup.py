@@ -9,6 +9,28 @@ SWITCH_ENTITY = re.compile(r"switch\.[a-z0-9_]+\Z")
 CONTROLLER_TYPES = frozenset({"dualshock4", "dualsense", "existing", "none"})
 
 
+def panel_ready(options: Mapping, *, paired: bool, library: Mapping | None) -> bool:
+    """Require saved wizard choices, independent of PS5 power and connectivity."""
+    route = options.get("setup_has_jailbreak")
+    controller = options.get("setup_controller_type")
+    switch = options.get("setup_switch_entity_id")
+    profile = options.get("setup_rp_profile")
+    if (type(route) is not bool or controller not in CONTROLLER_TYPES
+            or not isinstance(switch, str) or (switch and not SWITCH_ENTITY.fullmatch(switch))
+            or not profile or profile != options.get("setup_rp_verified_profile")):
+        return False
+    if controller != "none" and not (
+            options.get("setup_bt_controller") and options.get("setup_bt_verified") is True):
+        return False
+    if not route:
+        return bool(library and library.get("source") == "remote_play"
+                    and library.get("incomplete") is False)
+    uid = options.get("setup_uid")
+    return bool(paired and type(uid) is int and 0 < uid <= 2**32 - 1
+                and profile == f"user_{uid}" and options.get("setup_title_id")
+                and options.get("setup_title_name"))
+
+
 def setup_status(options: Mapping) -> dict:
     """Expose saved onboarding choices to the panel."""
     return {

@@ -40,8 +40,35 @@ class SetupTests(unittest.TestCase):
                 "show_panel": True,
             }),
             {**selected, "has_jailbreak": True, "controller_type": "dualsense",
-             "switch_configured": True},
+             "switch_configured": True, "controller_name": None,
+             "controller_verified": False, "title_name_saved": False},
         )
+
+    def test_panel_requires_saved_verified_setup_even_if_console_is_online(self):
+        options = {"setup_has_jailbreak": True, "setup_controller_type": "dualshock4",
+                   "setup_bt_controller": "ds4", "setup_bt_verified": True,
+                   "setup_rp_profile": "user_7", "setup_rp_verified_profile": "user_7",
+                   "setup_uid": 7, "setup_title_id": "PPSA00001",
+                   "setup_title_name": "Installed", "setup_switch_entity_id": ""}
+        self.assertTrue(setup.panel_ready(options, paired=True, library=None))
+        self.assertFalse(setup.panel_ready(options, paired=False, library=None))
+        for field in options:
+            partial = options.copy()
+            del partial[field]
+            with self.subTest(field=field):
+                self.assertFalse(setup.panel_ready(partial, paired=True, library={"titles": self.titles}))
+        self.assertFalse(setup.panel_ready(dict(options, setup_uid=8), paired=True, library=None))
+        self.assertFalse(setup.panel_ready({}, paired=True, library=None))
+
+    def test_panel_without_jailbreak_waits_for_completed_remote_play_scan(self):
+        options = {"setup_has_jailbreak": False, "setup_controller_type": "none",
+                   "setup_rp_profile": "player", "setup_rp_verified_profile": "player",
+                   "setup_switch_entity_id": ""}
+        for library in (None, {"source": "remote_play", "incomplete": True},
+                        {"source": "ava1", "incomplete": False}):
+            self.assertFalse(setup.panel_ready(options, paired=False, library=library))
+        self.assertTrue(setup.panel_ready(options, paired=False,
+                                         library={"source": "remote_play", "incomplete": False}))
 
     def test_equipment_requires_explicit_mode_and_controller(self):
         self.assertEqual(setup.validate_equipment(True, "dualsense"),
@@ -127,7 +154,7 @@ class SetupTests(unittest.TestCase):
                         7, "PPSA00001", "", self.users, titles,
                         lambda _: True,
                     )
-        with self.assertRaisesRegex(ValueError, "no longer exists"):
+        with self.assertRaisesRegex(ValueError, "unavailable"):
             setup.validate_setup(
                 7, "PPSA00001", "switch.missing", self.users, self.titles,
                 lambda _: False,
