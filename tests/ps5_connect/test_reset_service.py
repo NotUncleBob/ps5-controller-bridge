@@ -1,0 +1,267 @@
+"""Exercise setup reset and restore ordering without Home Assistant or a console."""
+
+import ast
+import asyncio
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, Mock
+
+
+SOURCE = Path(__file__).resolve().parents[2] / "custom_components" / "ps5_connect" / "__init__.py"
+
+
+class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        source = globals().get("INIT_SOURCE") or SOURCE.read_text(encoding="utf-8")
+        module = ast.parse(source)
+        setup = next(node for node in module.body
+                     if isinstance(node, ast.AsyncFunctionDef) and node.name == "async_setup")
+        handler = next(node for node in setup.body
+                       if isinstance(node, ast.AsyncFunctionDef) and node.name == "handle")
+        self.entry = SimpleNamespace(
+            entry_id="entry", state=SimpleNamespace(value="loaded"),
+            data={"console": "192.168.1.50", "identity": "secret", "peer": "secret"},
+            options={"setup_controller_type": "dualshock4"},
+            runtime_data=SimpleNamespace(engine=None),
+        )
+        entries = SimpleNamespace(
+            async_entries=Mock(return_value=[self.entry]),
+            async_update_entry=Mock(), async_reload=AsyncMock(return_value=True),
+        )
+        async def executor(function, *args):
+            return function(*args)
+        self.hass = SimpleNamespace(config_entries=entries,
+                                    async_add_executor_job=executor)
+        self.pairing_manager = SimpleNamespace(cancel=AsyncMock())
+        host_error = type("HostError", (ValueError,), {})
+        self.ns = {
+            "hass": self.hass, "pairing_manager": self.pairing_manager,
+            "DOMAIN": "ps5_connect", "HomeAssistantError": ValueError,
+            "HostError": host_error,
+            "HostConsoleMismatch": type("HostConsoleMismatch", (host_error,), {}),
+            "EngineError": type("EngineError", (Exception,), {}),
+            "PairingError": type("PairingError", (Exception,), {}),
+            "LOGGER": Mock(),
+            "require_host_console": Mock(return_value={"console_ip": "192.168.1.50"}),
+            "setup_status": Mock(return_value={"has_jailbreak": True}),
+            "save_verified_backup": AsyncMock(return_value="setup-backup"),
+            "controller_profiles": Mock(return_value=[{"name": "ds4"}]),
+            "archive_controller": Mock(return_value={
+                "removed": True, "name": "ds4", "backup_id": "ds4-0123456789abcdef"}),
+            "attach_remote_play_backup": AsyncMock(),
+            "reset_remote_play": Mock(return_value={
+                "reset": True, "backup_id": "credentials-0123456789abcdef",
+                "profiles_removed": 1}),
+            "restore_remote_play": Mock(return_value={"restored": True}),
+            "restore_controller": Mock(return_value={
+                "restored": True, "name": "ds4", "backup_id": "ds4-0123456789abcdef"}),
+            "check_controller_backups": Mock(return_value=["ds4"]),
+            "load_backup_bundle": AsyncMock(return_value=(
+                {"console": "192.168.1.50", "identity": "secret"},
+                {"setup_controller_type": "dualshock4"},
+                "credentials-0123456789abcdef", ["ds4-0123456789abcdef"])),
+            "reset_values": Mock(return_value=(
+                {"console": "192.168.1.50"}, {})),
+        }
+        exec(compile(ast.Module(body=[handler], type_ignores=[]),
+                     str(SOURCE), "exec"), self.ns)
+        self.handle = self.ns["handle"]
+
+    async def test_ps5upload_start_requires_saved_route_and_confirmation(self):
+        self.entry.runtime_data.bootstrap_lock = asyncio.Lock()
+        self.ns["start_ps5upload"] = AsyncMock(return_value={"listening": True})
+        self.ns["async_get_clientsession"] = lambda _hass: object()
+        request = SimpleNamespace(service="start_ps5upload",
+                                  data={"entry_id": "entry", "confirmed": True})
+        with self.assertRaisesRegex(ValueError, "Confirm the liberated-console"):
+            await self.handle(request)
+        self.entry.options["setup_has_jailbreak"] = True
+        request.data["confirmed"] = False
+        with self.assertRaisesRegex(ValueError, "Confirm the liberated-console"):
+            await self.handle(request)
+        self.ns["start_ps5upload"].assert_not_awaited()
+        request.data["confirmed"] = True
+        self.assertEqual(await self.handle(request), {"listening": True})
+        self.ns["start_ps5upload"].assert_awaited_once()
+
+    async def test_reset_archives_controllers_before_remote_play_and_updates_entry_last(self):
+        result = await self.handle(SimpleNamespace(
+            service="reset_setup", data={"entry_id": "entry"}))
+        self.assertTrue(result["reset"])
+        self.assertEqual(result["controller_backup_ids"], ["ds4-0123456789abcdef"])
+        self.assertEqual(self.ns["attach_remote_play_backup"].await_count, 2)
+        self.ns["archive_controller"].assert_called_once_with("ds4")
+        self.hass.config_entries.async_update_entry.assert_called_once()
+        self.pairing_manager.cancel.assert_awaited_once_with("entry")
+
+    async def test_different_host_console_stops_reset_before_any_backup_or_archive(self):
+        self.ns["require_host_console"].side_effect = self.ns["HostError"](
+            "PS5 Connect host app is configured for another console")
+        with self.assertRaisesRegex(ValueError, "another console"):
+            await self.handle(SimpleNamespace(
+                service="reset_setup", data={"entry_id": "entry"}))
+        self.ns["save_verified_backup"].assert_not_awaited()
+        self.ns["archive_controller"].assert_not_called()
+        self.hass.config_entries.async_update_entry.assert_not_called()
+
+    async def test_different_host_console_hides_other_console_profiles(self):
+        self.ns["require_host_console"].side_effect = self.ns["HostConsoleMismatch"](
+            "another console")
+        result = await self.handle(SimpleNamespace(
+            service="setup_status", data={"entry_id": "entry"}))
+        self.assertEqual(result["host_connection"], "different_console")
+        self.assertFalse(result["remote_play_available"])
+        self.assertFalse(result["controller_profiles_available"])
+        self.assertEqual(result["controller_profiles"], [])
+        self.ns["controller_profiles"].assert_not_called()
+
+    async def test_failed_backup_attachment_rolls_back_without_changing_entry(self):
+        async def attach(_hass, _entry_id, _backup_id, remote_id, **_kwargs):
+            if remote_id:
+                raise ValueError("backup write failed")
+        self.ns["attach_remote_play_backup"].side_effect = attach
+        with self.assertRaisesRegex(ValueError, "backup write failed"):
+            await self.handle(SimpleNamespace(
+                service="reset_setup", data={"entry_id": "entry"}))
+        self.ns["restore_remote_play"].assert_called_once_with(
+            "credentials-0123456789abcdef")
+        self.ns["restore_controller"].assert_called_once_with(
+            "ds4-0123456789abcdef")
+        self.hass.config_entries.async_update_entry.assert_not_called()
+
+    async def test_home_assistant_reset_failure_restores_local_profiles(self):
+        attempts = 0
+        def update_entry(_entry, **_kwargs):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise ValueError("HA reset failed")
+        self.hass.config_entries.async_update_entry.side_effect = update_entry
+        with self.assertRaisesRegex(ValueError, "HA reset failed"):
+            await self.handle(SimpleNamespace(
+                service="reset_setup", data={"entry_id": "entry"}))
+        self.assertEqual(attempts, 2)
+        self.ns["restore_remote_play"].assert_called_once_with(
+            "credentials-0123456789abcdef")
+        self.ns["restore_controller"].assert_called_once_with(
+            "ds4-0123456789abcdef")
+        self.hass.config_entries.async_reload.assert_awaited_once_with("entry")
+
+    async def test_failed_remote_restore_rearchives_published_controller(self):
+        self.ns["save_verified_backup"].return_value = "previous-backup"
+        self.ns["reset_remote_play"].return_value = {
+            "reset": True, "backup_id": "credentials-fedcba9876543210",
+            "profiles_removed": 1}
+        self.ns["archive_controller"].return_value = {
+            "removed": True, "name": "ds4", "backup_id": "ds4-fedcba9876543210"}
+        def restore(backup_id):
+            if backup_id == "credentials-0123456789abcdef":
+                raise ValueError("invalid RP backup")
+            return {"restored": True, "backup_id": backup_id}
+        self.ns["restore_remote_play"].side_effect = restore
+        with self.assertRaisesRegex(ValueError, "invalid RP backup"):
+            await self.handle(SimpleNamespace(
+                service="restore_setup", data={"entry_id": "entry",
+                                               "backup_id": "setup-backup"}))
+        self.ns["check_controller_backups"].assert_called_once_with(
+            ["ds4-0123456789abcdef"])
+        self.assertEqual(self.ns["restore_controller"].call_count, 2)
+        self.ns["restore_controller"].assert_any_call("ds4-0123456789abcdef")
+        self.ns["restore_controller"].assert_any_call("ds4-fedcba9876543210")
+        self.assertEqual(self.ns["archive_controller"].call_count, 2)
+        self.ns["restore_remote_play"].assert_any_call("credentials-0123456789abcdef")
+        self.ns["restore_remote_play"].assert_any_call("credentials-fedcba9876543210")
+        self.hass.config_entries.async_update_entry.assert_not_called()
+
+    async def test_restore_keeps_a_verified_backup_of_the_previous_setup(self):
+        self.ns["save_verified_backup"].return_value = "previous-backup"
+        self.ns["reset_remote_play"].return_value = {
+            "reset": True, "backup_id": "credentials-fedcba9876543210",
+            "profiles_removed": 1}
+        self.ns["archive_controller"].return_value = {
+            "removed": True, "name": "ds4", "backup_id": "ds4-fedcba9876543210"}
+        result = await self.handle(SimpleNamespace(
+            service="restore_setup", data={"entry_id": "entry",
+                                           "backup_id": "setup-backup"}))
+        self.assertTrue(result["restored"])
+        self.assertEqual(result["previous_backup_id"], "previous-backup")
+        self.assertEqual(self.ns["attach_remote_play_backup"].await_count, 2)
+        self.ns["attach_remote_play_backup"].assert_any_await(
+            self.hass, "entry", "previous-backup", "credentials-fedcba9876543210",
+            controller_backup_ids=["ds4-fedcba9876543210"])
+        self.hass.config_entries.async_update_entry.assert_called_once()
+
+    async def test_restore_refuses_backup_for_another_console_before_changes(self):
+        self.ns["load_backup_bundle"].return_value = (
+            {"console": "192.168.1.99"}, {}, None, [])
+        with self.assertRaisesRegex(ValueError, "another console"):
+            await self.handle(SimpleNamespace(
+                service="restore_setup", data={"entry_id": "entry",
+                                               "backup_id": "setup-backup"}))
+        self.ns["save_verified_backup"].assert_not_awaited()
+        self.ns["archive_controller"].assert_not_called()
+        self.ns["reset_remote_play"].assert_not_called()
+        self.hass.config_entries.async_update_entry.assert_not_called()
+
+    async def test_restoring_empty_target_archives_current_local_profiles(self):
+        self.ns["save_verified_backup"].return_value = "previous-backup"
+        self.ns["load_backup_bundle"].return_value = (
+            {"console": "192.168.1.50"}, {}, None, [])
+        result = await self.handle(SimpleNamespace(
+            service="restore_setup", data={"entry_id": "entry",
+                                           "backup_id": "setup-backup"}))
+        self.assertTrue(result["restored"])
+        self.assertFalse(result["remote_play_restored"])
+        self.ns["archive_controller"].assert_called_once_with("ds4")
+        self.ns["reset_remote_play"].assert_called_once()
+        self.ns["restore_controller"].assert_not_called()
+        self.ns["restore_remote_play"].assert_not_called()
+
+    async def test_home_assistant_update_failure_restores_previous_local_state(self):
+        self.ns["reset_remote_play"].return_value = {
+            "reset": True, "backup_id": "credentials-fedcba9876543210",
+            "profiles_removed": 1}
+        self.ns["archive_controller"].return_value = {
+            "removed": True, "name": "ds4", "backup_id": "ds4-fedcba9876543210"}
+        attempts = 0
+        def update_entry(_entry, **_kwargs):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise ValueError("HA update failed")
+        self.hass.config_entries.async_update_entry.side_effect = update_entry
+        with self.assertRaisesRegex(ValueError, "HA update failed"):
+            await self.handle(SimpleNamespace(
+                service="restore_setup", data={"entry_id": "entry",
+                                               "backup_id": "setup-backup"}))
+        self.assertEqual(attempts, 2)
+        self.ns["restore_remote_play"].assert_any_call(
+            "credentials-fedcba9876543210")
+        self.ns["restore_controller"].assert_any_call("ds4-fedcba9876543210")
+        self.hass.config_entries.async_reload.assert_awaited_once_with("entry")
+
+    async def test_reload_failure_restores_previous_ha_entry_and_local_state(self):
+        self.ns["reset_remote_play"].return_value = {
+            "reset": True, "backup_id": "credentials-fedcba9876543210",
+            "profiles_removed": 1}
+        self.ns["archive_controller"].return_value = {
+            "removed": True, "name": "ds4", "backup_id": "ds4-fedcba9876543210"}
+        self.hass.config_entries.async_reload.side_effect = [
+            ValueError("HA reload failed"), True]
+        with self.assertRaisesRegex(ValueError, "HA reload failed"):
+            await self.handle(SimpleNamespace(
+                service="restore_setup", data={"entry_id": "entry",
+                                               "backup_id": "setup-backup"}))
+        updates = self.hass.config_entries.async_update_entry.call_args_list
+        self.assertEqual(len(updates), 2)
+        self.assertEqual(updates[1].kwargs["data"], self.entry.data)
+        self.assertEqual(updates[1].kwargs["options"], self.entry.options)
+        self.ns["restore_remote_play"].assert_any_call(
+            "credentials-fedcba9876543210")
+        self.ns["restore_controller"].assert_any_call("ds4-fedcba9876543210")
+        self.assertEqual(self.hass.config_entries.async_reload.await_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

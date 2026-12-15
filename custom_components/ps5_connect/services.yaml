@@ -1,9 +1,37 @@
 check_direct:
   name: Check direct connection
   description: Check the paired AVA1 connection.
+start_ps5upload:
+  name: Start PS5Upload on a liberated console
+  description: When PS5Upload is absent, send only its verified stable ELF to the existing loader of the configured local console. Administrator only.
+  fields:
+    confirmed:
+      name: Console is already liberated
+      required: true
+      selector:
+        boolean:
 list_games:
   name: List games
   description: Read installed titles and completeness flags.
+start_slow_scan:
+  name: Scan titles through Remote Play
+  description: For setups without jailbreak, scan each title through the paired local Remote Play profile. Administrator only.
+  fields:
+    language:
+      name: OCR language
+      required: false
+      selector:
+        select:
+          options:
+            - eng
+            - spa
+            - deu
+            - fra
+            - ita
+            - nld
+slow_scan_status:
+  name: Remote Play title scan status
+  description: Read progress of the gradual Remote Play scan. Administrator only.
 running_games:
   name: Running games
   description: List running applications.
@@ -12,7 +40,94 @@ users:
   description: Read local users, avatars and account IDs. Administrator only.
 setup_status:
   name: Setup preferences
-  description: Read the saved console user, application and optional power switch. Administrator only.
+  description: Read the saved setup route, controller, console user, application and optional power switch. Administrator only.
+save_equipment:
+  name: Save equipment
+  description: Save whether jailbreak is requested and which controller will be used. Administrator only.
+  fields:
+    has_jailbreak:
+      name: Use jailbreak
+      required: true
+      selector:
+        boolean:
+    controller_type:
+      name: Controller type
+      required: true
+      selector:
+        select:
+          options:
+            - dualshock4
+            - dualsense
+            - existing
+            - none
+save_switch:
+  name: Save console power switch
+  description: Save an existing Home Assistant switch, or leave empty if there is no smart plug. Administrator only.
+  fields:
+    switch_entity_id:
+      name: Console power switch
+      required: false
+      selector:
+        entity:
+          domain: switch
+save_title:
+  name: Save jailbreak application
+  description: Validate an installed application against the complete PS5Upload catalog and save it. Administrator only.
+  fields:
+    title_id:
+      name: Application ID
+      required: true
+      selector:
+        text:
+begin_ava_pairing:
+  name: Begin PS5Upload pairing
+  description: Open a short-lived pairing session with PS5Upload on the configured console. Administrator only.
+finish_ava_pairing:
+  name: Finish PS5Upload pairing
+  description: Submit the six-digit code shown by PS5Upload and verify the paired connection. Administrator only.
+  fields:
+    code:
+      name: PS5Upload pairing code
+      required: true
+      selector:
+        text:
+archive_controller:
+  name: Remove saved controller identity
+  description: Move a saved local controller identity to a verified private archive. Administrator only.
+  fields:
+    name:
+      name: Controller identity
+      required: true
+      selector:
+        text:
+    confirmed:
+      name: Confirm removal
+      required: true
+      selector:
+        boolean:
+reset_setup:
+  name: Restart PS5 Connect setup
+  description: Save and verify private backups, then clear the PS5Upload pairing, local Remote Play profiles, controller identities and setup choices. The console address remains. Administrator only.
+  fields:
+    confirmed:
+      name: Confirm reset
+      required: true
+      selector:
+        boolean:
+restore_setup:
+  name: Restore PS5 Connect setup backup
+  description: Restore the PS5Upload pairing, local Remote Play profiles, controller identities and setup choices from a verified backup ID. Administrator only.
+  fields:
+    backup_id:
+      name: Backup ID
+      required: true
+      selector:
+        text:
+    confirmed:
+      name: Confirm restore
+      required: true
+      selector:
+        boolean:
 save_setup:
   name: Save setup preferences
   description: Validate and store a console user, installed application and optional Home Assistant switch. Administrator only.
@@ -49,6 +164,61 @@ activate_account:
           min: 1
           max: 4294967295
           mode: box
+prepare_user:
+  name: Prepare Remote Play user
+  description: Verify the selected console user and activate an empty account slot if needed. Administrator only.
+  fields:
+    uid:
+      name: Console user ID
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 4294967295
+          mode: box
+pair_remote_play:
+  name: Pair Remote Play
+  description: Register and verify a console profile with the local PS5 Connect app. Administrator only.
+  fields:
+    profile:
+      name: Local profile name
+      description: Required when PS5Upload is not used.
+      required: false
+      selector:
+        text:
+    account_id_b64:
+      name: Account ID in base64
+      description: Required when PS5Upload is not used.
+      required: false
+      selector:
+        text:
+    pin:
+      name: Eight-digit Remote Play PIN
+      required: true
+      selector:
+        text:
+    passcode:
+      name: Four-digit profile access code
+      required: false
+      selector:
+        text:
+remove_remote_play:
+  name: Remove Remote Play pairing
+  description: After explicit confirmation, verify a private backup and remove only the selected local Remote Play profile. Administrator only.
+  fields:
+    profile:
+      name: Local profile name
+      required: true
+      selector:
+        text:
+    confirmed:
+      name: Confirm removal
+      required: true
+      selector:
+        boolean:
+wake_from_rest:
+  name: Wake from rest mode
+  description: Send one authenticated Remote Play wake request and verify that the paired console turns on. A fully powered-off console needs Bluetooth. Administrator only.
 generate_pin:
   name: Generate Remote Play PIN
   description: Ask the console to create a pairing PIN. Administrator only.

@@ -5,7 +5,7 @@ Corte de fuente: 15 de diciembre de 2026. Este registro es para reproducir la im
 ## Base
 
 - ps5-controller-bridge: commit 4af422b. Este repositorio conserva su historial y el texto MIT original. Los archivos de su núcleo no se han editado.
-- rp-ps5-homeassistant: rama wizard-ui, commit 4b38b6e. El servicio DDP de solo lectura en ps5_connect/host/ddp.py se adaptó de rp_ps5/backend/ps5ctl/console.py (SHA-256 de la fuente: 287b9c139e3d1e8aa39220744fc04ae072a7bed5852ad4e1020ee7e2ea81680e).
+- rp-ps5-homeassistant: rama wizard-ui, commit 4b38b6e. El servicio DDP de estado y despertar desde reposo en ps5_connect/host/ddp.py se adaptó de rp_ps5/backend/ps5ctl/console.py (SHA-256 de la fuente: 287b9c139e3d1e8aa39220744fc04ae072a7bed5852ad4e1020ee7e2ea81680e).
 - ha-ps5upload: HEAD 330ab3addea3c5cf52885b378c377a78a07f9c8e, con 35 rutas modificadas o sin seguimiento al momento del corte. El HEAD por sí solo no reproduce el árbol de trabajo importado; los archivos siguientes se tomaron del árbol local.
 
 ## Fuentes AVA1 importadas o adaptadas

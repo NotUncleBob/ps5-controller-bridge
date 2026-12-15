@@ -6,15 +6,28 @@ import re
 from collections.abc import Callable, Mapping
 
 SWITCH_ENTITY = re.compile(r"switch\.[a-z0-9_]+\Z")
+CONTROLLER_TYPES = frozenset({"dualshock4", "dualsense", "existing", "none"})
 
 
 def setup_status(options: Mapping) -> dict:
-    """Expose only the three selections used by the panel."""
+    """Expose saved onboarding choices to the panel."""
     return {
+        "has_jailbreak": options.get("setup_has_jailbreak"),
+        "controller_type": options.get("setup_controller_type"),
         "uid": options.get("setup_uid"),
         "title_id": options.get("setup_title_id"),
         "switch_entity_id": options.get("setup_switch_entity_id"),
+        "switch_configured": "setup_switch_entity_id" in options,
     }
+
+
+def validate_equipment(has_jailbreak: bool, controller_type: str) -> dict:
+    """Require an explicit route and a supported physical controller choice."""
+    if type(has_jailbreak) is not bool:
+        raise ValueError("Choose whether the console will use jailbreak")
+    if type(controller_type) is not str or controller_type not in CONTROLLER_TYPES:
+        raise ValueError("Choose the controller you will use")
+    return {"has_jailbreak": has_jailbreak, "controller_type": controller_type}
 
 
 def verified_catalog_titles(catalog: Mapping) -> list[dict]:
@@ -26,15 +39,33 @@ def verified_catalog_titles(catalog: Mapping) -> list[dict]:
         raise ValueError("The console catalog is incomplete; retry after it refreshes")
     return catalog["titles"]
 
-def validate_setup(
-    uid: int,
-    title_id: str,
-    switch_entity_id: str,
-    users: list[dict],
-    titles: list[dict],
-    switch_exists: Callable[[str], bool],
-) -> dict:
-    """Require an identified active profile, catalog title and real HA switch."""
+
+def validate_switch_choice(
+    switch_entity_id: str, switch_exists: Callable[[str], bool],
+) -> str:
+    """A switch is optional, but a chosen one must still exist in HA."""
+    if not isinstance(switch_entity_id, str):
+        raise ValueError("Select a Home Assistant switch or leave it empty")
+    if switch_entity_id and (
+            not SWITCH_ENTITY.fullmatch(switch_entity_id)
+            or not switch_exists(switch_entity_id)):
+        raise ValueError("The selected Home Assistant switch is unavailable")
+    return switch_entity_id
+
+
+def validate_title_choice(title_id: str, titles: list[dict]) -> str:
+    """Accept one installed application from the current complete catalog."""
+    if not isinstance(title_id, str) or not title_id or title_id == "PSUP00001":
+        raise ValueError("Select an application from the console catalog")
+    matches = [row for row in titles if isinstance(row, dict)
+               and row.get("title_id") == title_id and row.get("system") is False]
+    if len(matches) != 1:
+        raise ValueError("The selected title is not an unambiguous installed application")
+    return title_id
+
+
+def validate_user_choice(uid: int, users: list[dict]) -> int:
+    """Require one console profile with a verified active account and slot."""
     if type(uid) is not int or not 0 < uid <= 2**32 - 1:
         raise ValueError("Select a valid console user")
     matches = [user for user in users if type(user.get("uid")) is int and user["uid"] == uid]
@@ -47,21 +78,20 @@ def validate_setup(
             or not isinstance(profile.get("account_id_b64"), str)
             or not profile["account_id_b64"]):
         raise ValueError("The selected console user needs a verified activated account")
-    if not isinstance(title_id, str) or not title_id:
-        raise ValueError("Select a title from the console catalog")
-    matching_titles = [
-        row for row in titles
-        if isinstance(row, dict) and row.get("title_id") == title_id
-        and row.get("system") is False
-    ]
-    if len(matching_titles) != 1:
-        raise ValueError("The selected title is not an unambiguous installed application")
-    if not isinstance(switch_entity_id, str):
-        raise ValueError("Select a Home Assistant switch or leave it empty")
-    if switch_entity_id and (
-            not SWITCH_ENTITY.fullmatch(switch_entity_id)
-            or not switch_exists(switch_entity_id)):
-        raise ValueError("The selected Home Assistant switch no longer exists")
+    return uid
+
+def validate_setup(
+    uid: int,
+    title_id: str,
+    switch_entity_id: str,
+    users: list[dict],
+    titles: list[dict],
+    switch_exists: Callable[[str], bool],
+) -> dict:
+    """Require an identified active profile, catalog title and real HA switch."""
+    validate_user_choice(uid, users)
+    validate_title_choice(title_id, titles)
+    validate_switch_choice(switch_entity_id, switch_exists)
     return {
         "uid": uid,
         "title_id": title_id,

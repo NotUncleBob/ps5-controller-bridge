@@ -11,7 +11,8 @@ from .api import EngineError
 
 async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([Console(entry)])
-    await entry.runtime_data.async_request_refresh()
+    if entry.runtime_data.engine is not None or entry.options.get("setup_has_jailbreak") is False:
+        await entry.runtime_data.async_request_refresh()
 
 
 class Console(CoordinatorEntity, MediaPlayerEntity):
@@ -62,6 +63,9 @@ class Console(CoordinatorEntity, MediaPlayerEntity):
         return MediaPlayerState.PLAYING if self.active else MediaPlayerState.IDLE
 
     async def control(self, action, title):
+        if (self.coordinator.engine is None or
+                self.coordinator.config_entry.options.get("setup_has_jailbreak") is False):
+            raise HomeAssistantError("This title was read through Remote Play; AVA1 control is unavailable")
         try:
             await self.coordinator.engine.control(action, title)
         except EngineError as exc:

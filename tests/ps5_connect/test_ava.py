@@ -20,7 +20,7 @@ from connect_under_test.ava_wire import (
     APP_ROOTS, END, MAX_COVER_OFFSET, Reader, RpcError, Session, blob, header,
 )
 from connect_under_test.catalog import retain_titles
-from connect_under_test.profiles import account_forms, activate_user, profile_users
+from connect_under_test.profiles import account_forms, activate_user, prepare_user, profile_users
 
 
 class CatalogSession:
@@ -50,7 +50,8 @@ class CatalogSession:
             return {"apps": [
                 {"title_id": "PPSA00001", "name": "Database title"},
                 {"title_id": "PPSA00002", "name": "Second title"},
-            ], "total": 2, "more": False}
+                {"title_id": "PPSA99999", "name": "Stale database title"},
+            ], "total": 3, "more": False}
         raise AssertionError(f"Unexpected AVA1 method: {method}")
 
 
@@ -66,6 +67,8 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["registered_unavailable"])
         self.assertEqual(result["source"], "ava1")
         self.assertNotIn("PSUP00001", [row["title_id"] for row in result["titles"]])
+        self.assertNotIn("PPSA99999", [row["title_id"] for row in result["titles"]])
+        self.assertIn((33, (APP_ROOTS[0], 0)), session.calls)
 
     async def test_partial_catalog_marks_both_failures(self):
         result = await library(CatalogSession(partial=True, registry_available=False))
@@ -139,6 +142,42 @@ class ProfileTests(unittest.IsolatedAsyncioTestCase):
                 await activate_user(engine, 7)
         engine.activate_account.assert_awaited_once_with(
             2, "0x1122334455667788")
+
+    async def test_prepare_active_profile_keeps_account_unchanged(self):
+        engine = AsyncMock()
+        engine.profile_info.return_value = {
+            "ok": True, "users": [{"uid": 7, "username": "Alex"}],
+            "slots": [{"slot": 2, "name": "Alex", "id": "0x1122334455667788", "activated": True}],
+        }
+        result = await prepare_user(engine, 7)
+        self.assertEqual(result["user"]["uid"], 7)
+        self.assertTrue(result["user"]["account_id_b64"])
+        engine.activate_account.assert_not_awaited()
+
+    async def test_prepare_inactive_profile_verifies_activation(self):
+        engine = AsyncMock()
+        before = {"ok": True, "users": [{"uid": 7, "username": "Alex"}],
+                  "slots": [{"slot": 2, "name": "Alex", "id": "0x0", "activated": False}]}
+        after = {"ok": True, "users": before["users"],
+                 "slots": [{"slot": 2, "name": "Alex", "id": "0x1122334455667788", "activated": True}]}
+        engine.profile_info.side_effect = [before, before, after]
+        engine.activate_account.return_value = {"ok": True}
+        with patch("connect_under_test.profiles.random_account_id",
+                   return_value="0x1122334455667788"):
+            result = await prepare_user(engine, 7)
+        self.assertTrue(result["user"]["activated"])
+        engine.activate_account.assert_awaited_once_with(2, "0x1122334455667788")
+
+    async def test_prepare_ambiguous_profile_does_not_activate(self):
+        engine = AsyncMock()
+        engine.profile_info.return_value = {
+            "ok": True, "users": [{"uid": 7, "username": "Alex"},
+                                  {"uid": 8, "username": "Alex"}],
+            "slots": [{"slot": 2, "name": "Alex", "id": "0x0", "activated": False}],
+        }
+        with self.assertRaises(EngineError):
+            await prepare_user(engine, 7)
+        engine.activate_account.assert_not_awaited()
 
 
 class WireTests(unittest.TestCase):

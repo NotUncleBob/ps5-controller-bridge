@@ -24,14 +24,13 @@ async def directories(session, root):
 
 
 async def library(session):
-    """Use appmeta, installed directories, registrations and app.db together."""
+    """Cross-check app.db against installed directories and registrations."""
     installed, partial = await directories(session, APP_ROOTS[0])
     folders = set()
     for root in APP_ROOTS[1:]:
         try:
             items, more = await directories(session, root)
         except RpcError:
-            # Optional external drives may be absent.
             partial |= root == "/user/app"
             continue
         folders.update(items)

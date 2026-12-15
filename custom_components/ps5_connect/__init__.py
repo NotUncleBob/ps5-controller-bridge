@@ -9,16 +9,24 @@ import voluptuous as vol
 from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import EngineError
 from .ava_client import ACTIONS, AvaClient
+from .ava_onboarding import PairingManager
+from .ava_wire import PairingError
 from .catalog import retain_titles
 from .covers import fetch_icon, missing_icons, save_icon
 from .dashboard import register_assets, schedule_panel
-from .profiles import activate_user, generate_pin, profile_users, users_with_avatars, validate_pin_status
-from .setup import setup_status, validate_setup, verified_catalog_titles
+from .host_client import HostConsoleMismatch, HostError, archive_controller, check_controller_backups, controller_profiles, pair_remote_play, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_slow_scan, wake_from_rest
+from .profiles import activate_user, generate_pin, prepare_user, profile_users, users_with_avatars, validate_pin_status
+from .release_status import ReleaseStatus
+from .ps5upload_start import start_ps5upload
+from .setup import setup_status, validate_equipment, validate_setup, validate_switch_choice, validate_title_choice, validate_user_choice, verified_catalog_titles
+from .setup_backup import attach_remote_play_backup, load_backup_bundle, reset_values, save_verified_backup
+from .slow_catalog import from_remote_play
 
 DOMAIN = "ps5_connect"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -35,6 +43,9 @@ class Coordinator(DataUpdateCoordinator):
         self.next_scan = 0
         self.library_lock = asyncio.Lock()
         self.cover_task = None
+        self.release_status = ReleaseStatus()
+        self.release_task = None
+        self.bootstrap_lock = asyncio.Lock()
         self.cover_revision = 0
         self.retry_icons = {}
         self.art_folder = hass.config.path("www", "ps5_connect")
@@ -63,8 +74,22 @@ class Coordinator(DataUpdateCoordinator):
         async with self.library_lock:
             if not force and monotonic() < self.next_scan:
                 return self.library
+            if self.config_entry.options.get("setup_has_jailbreak") is False:
+                profile = self.config_entry.options.get("setup_rp_profile")
+                if profile:
+                    catalog = await self.hass.async_add_executor_job(
+                        slow_titles, self.config_entry.data["console"], profile)
+                    self.library = from_remote_play(catalog)
+                else:
+                    self.library = from_remote_play({"titles": [], "complete": False})
+                self.next_scan = monotonic() + 5
+                self.async_update_listeners()
+                return self.library
+            if self.engine is None:
+                raise EngineError("PS5Upload pairing is not complete")
             current = await self.engine.games()
-            self.library = retain_titles(self.library, current)
+            previous = self.library if (self.library or {}).get("source") != "remote_play" else None
+            self.library = retain_titles(previous, current)
             partial = bool(current.get("incomplete") or current.get("registered_unavailable"))
             self.next_scan = monotonic() + (15 if partial else 120)
             if not self.cover_task or self.cover_task.done():
@@ -75,11 +100,25 @@ class Coordinator(DataUpdateCoordinator):
             return self.library
 
     async def _async_update_data(self):
+        if self.config_entry.options.get("setup_has_jailbreak") is False:
+            if monotonic() >= self.next_scan:
+                try:
+                    await self.refresh_library()
+                except HostError as exc:
+                    LOGGER.warning("Could not refresh Remote Play library: %s", exc)
+                    self.next_scan = monotonic() + 29
+            return []
+        if self.engine is None:
+            raise UpdateFailed("PS5Upload pairing is not complete")
         try:
             running = await self.engine.running()
         except EngineError as exc:
             self.next_scan = 0
             raise UpdateFailed(str(exc)) from exc
+        if (monotonic() >= self.release_status.next_check
+                and (self.release_task is None or self.release_task.done())):
+            self.release_task = self.config_entry.async_create_background_task(
+                self.hass, self.check_release(), "PS5 Connect release status")
         if monotonic() >= self.next_scan:
             try:
                 await self.refresh_library()
@@ -88,9 +127,14 @@ class Coordinator(DataUpdateCoordinator):
                 self.next_scan = monotonic() + 29
         return running
 
+    async def check_release(self):
+        if await self.release_status.refresh(async_get_clientsession(self.hass)):
+            self.async_update_listeners()
+
 
 async def async_setup(hass, config):
     await register_assets(hass)
+    pairing_manager = PairingManager()
 
     async def handle(call):
         entries = [entry for entry in hass.config_entries.async_entries(DOMAIN)
@@ -102,11 +146,275 @@ async def async_setup(hass, config):
         coordinator = entry.runtime_data
         engine = coordinator.engine
         name = call.service
+        if name in ("reset_setup", "restore_setup", "archive_controller",
+                    "pair_remote_play", "remove_remote_play", "wake_from_rest"):
+            try:
+                await hass.async_add_executor_job(
+                    require_host_console, entry.data["console"])
+            except HostError as exc:
+                raise HomeAssistantError(str(exc)) from exc
+        if engine is None and name not in (
+                "setup_status", "save_equipment", "save_switch", "list_games", "start_slow_scan", "slow_scan_status",
+                "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "pair_remote_play", "remove_remote_play", "wake_from_rest", "check_direct",
+                "reset_setup", "restore_setup", "archive_controller"):
+            raise HomeAssistantError("Pair PS5Upload before using console services")
         try:
+            if name == "start_ps5upload":
+                if entry.options.get("setup_has_jailbreak") is not True or call.data.get("confirmed") is not True:
+                    raise HomeAssistantError("Confirm the liberated-console setup route first")
+                async with coordinator.bootstrap_lock:
+                    return await start_ps5upload(
+                        async_get_clientsession(hass), entry.data["console"])
+            if name == "begin_ava_pairing":
+                if engine is not None:
+                    raise HomeAssistantError("PS5Upload is already paired; use reconfigure to pair again")
+                result = await pairing_manager.begin(entry.entry_id, entry.data["console"])
+                if result["paired"]:
+                    data = {**entry.data, "identity": result["identity"],
+                            "peer": result["peer"]}
+                    hass.config_entries.async_update_entry(entry, data=data)
+                    await hass.config_entries.async_reload(entry.entry_id)
+                    return {"paired": True}
+                return result
+            if name == "finish_ava_pairing":
+                result = await pairing_manager.finish(entry.entry_id, call.data["code"])
+                data = {**entry.data, "identity": result["identity"],
+                        "peer": result["peer"]}
+                hass.config_entries.async_update_entry(entry, data=data)
+                await hass.config_entries.async_reload(entry.entry_id)
+                return {"paired": True}
+            if name == "reset_setup":
+                archives = []
+                remote = None
+                original_data, original_options = dict(entry.data), dict(entry.options)
+                ha_update_started = False
+                try:
+                    backup_id = await save_verified_backup(hass, entry)
+                    controllers = await hass.async_add_executor_job(controller_profiles)
+                    if len(controllers) > 32:
+                        raise ValueError("Too many controller identities for one setup backup")
+                    for controller in controllers:
+                        archived = await hass.async_add_executor_job(
+                            archive_controller, controller["name"])
+                        archives.append(archived["backup_id"])
+                        await attach_remote_play_backup(
+                            hass, entry.entry_id, backup_id, None,
+                            controller_backup_ids=archives)
+                    remote = await hass.async_add_executor_job(reset_remote_play)
+                    await attach_remote_play_backup(
+                        hass, entry.entry_id, backup_id, remote["backup_id"],
+                        controller_backup_ids=archives)
+                    await pairing_manager.cancel(entry.entry_id)
+                    data, options = reset_values(original_data, original_options)
+                    ha_update_started = True
+                    hass.config_entries.async_update_entry(entry, data=data, options=options)
+                    reloaded = await hass.config_entries.async_reload(entry.entry_id)
+                except Exception as exc:
+                    if ha_update_started:
+                        try:
+                            hass.config_entries.async_update_entry(
+                                entry, data=original_data, options=original_options)
+                            await hass.config_entries.async_reload(entry.entry_id)
+                        except Exception:
+                            LOGGER.exception("Home Assistant setup reset rollback failed")
+                    if remote and remote["backup_id"]:
+                        try:
+                            await hass.async_add_executor_job(
+                                restore_remote_play, remote["backup_id"])
+                        except (OSError, ValueError, HostError):
+                            LOGGER.exception("Remote Play reset rollback failed")
+                    for archive_id in reversed(archives):
+                        try:
+                            await hass.async_add_executor_job(restore_controller, archive_id)
+                        except (OSError, ValueError, HostError):
+                            LOGGER.exception("Controller reset rollback failed for %s", archive_id)
+                    raise HomeAssistantError(str(exc)) from exc
+                return {"reset": True, "backup_id": backup_id,
+                        "remote_play_backup_id": remote["backup_id"],
+                        "remote_play_profiles_removed": remote["profiles_removed"],
+                        "controller_backup_ids": archives,
+                        "reloaded": reloaded}
+            if name == "restore_setup":
+                restored_controllers = []
+                archived_current = []
+                current_remote = None
+                previous_backup_id = None
+                original_data, original_options = dict(entry.data), dict(entry.options)
+                ha_update_started = False
+                try:
+                    data, options, remote_backup_id, controller_backup_ids = await load_backup_bundle(
+                        hass, entry.entry_id, call.data["backup_id"])
+                    if data.get("console") != entry.data["console"]:
+                        raise ValueError("The setup backup belongs to another console")
+                    current_controllers = await hass.async_add_executor_job(controller_profiles)
+                    if len(current_controllers) > 32:
+                        raise ValueError("Too many controller identities for one setup backup")
+                    previous_backup_id = await save_verified_backup(hass, entry)
+                    for controller in current_controllers:
+                        archived = await hass.async_add_executor_job(
+                            archive_controller, controller["name"])
+                        archived_current.append(archived["backup_id"])
+                        await attach_remote_play_backup(
+                            hass, entry.entry_id, previous_backup_id, None,
+                            controller_backup_ids=archived_current)
+                    current_remote = await hass.async_add_executor_job(reset_remote_play)
+                    await attach_remote_play_backup(
+                        hass, entry.entry_id, previous_backup_id, current_remote["backup_id"],
+                        controller_backup_ids=archived_current)
+                    if controller_backup_ids:
+                        await hass.async_add_executor_job(
+                            check_controller_backups, controller_backup_ids)
+                    for archive_id in controller_backup_ids:
+                        restored = await hass.async_add_executor_job(
+                            restore_controller, archive_id)
+                        restored_controllers.append(restored["name"])
+                    if remote_backup_id:
+                        await hass.async_add_executor_job(
+                            restore_remote_play, remote_backup_id)
+                    await pairing_manager.cancel(entry.entry_id)
+                    ha_update_started = True
+                    hass.config_entries.async_update_entry(entry, data=data, options=options)
+                    reloaded = await hass.config_entries.async_reload(entry.entry_id)
+                except Exception as exc:
+                    if ha_update_started:
+                        try:
+                            hass.config_entries.async_update_entry(
+                                entry, data=original_data, options=original_options)
+                            await hass.config_entries.async_reload(entry.entry_id)
+                        except Exception:
+                            LOGGER.exception("Home Assistant setup restore rollback failed")
+                    for controller_name in reversed(restored_controllers):
+                        try:
+                            await hass.async_add_executor_job(
+                                archive_controller, controller_name)
+                        except (OSError, ValueError, HostError):
+                            LOGGER.exception("Controller restore rollback failed for %s",
+                                             controller_name)
+                    if current_remote is not None:
+                        try:
+                            if current_remote["backup_id"]:
+                                await hass.async_add_executor_job(
+                                    restore_remote_play, current_remote["backup_id"])
+                            else:
+                                await hass.async_add_executor_job(reset_remote_play)
+                        except (OSError, ValueError, HostError):
+                            LOGGER.exception("Remote Play restore rollback failed")
+                    for archive_id in reversed(archived_current):
+                        try:
+                            await hass.async_add_executor_job(
+                                restore_controller, archive_id)
+                        except (OSError, ValueError, HostError):
+                            LOGGER.exception("Controller restore rollback failed for %s", archive_id)
+                    raise HomeAssistantError(str(exc)) from exc
+                return {"restored": True, "remote_play_restored": bool(remote_backup_id),
+                        "controllers_restored": len(controller_backup_ids),
+                        "previous_backup_id": previous_backup_id,
+                        "reloaded": reloaded}
+            if name == "wake_from_rest":
+                profile = entry.options.get("setup_rp_profile")
+                if not profile:
+                    raise HomeAssistantError("Pair Remote Play before waking the console")
+                from .ava_wire import address
+                console_ip, _ = address(entry.data["console"])
+                try:
+                    return await hass.async_add_executor_job(
+                        wake_from_rest, console_ip, profile)
+                except HostError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
+            if name == "archive_controller":
+                try:
+                    return await hass.async_add_executor_job(
+                        archive_controller, call.data["name"])
+                except HostError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
             if name == "users":
                 return await users_with_avatars(engine)
             if name == "setup_status":
-                return setup_status(entry.options)
+                host_connection = "ready"
+                try:
+                    host = await hass.async_add_executor_job(
+                        require_host_console, entry.data["console"])
+                    host_capabilities = host.get("capabilities", {})
+                    rp_available = host_capabilities.get("remote_play") is True
+                    rp_profiles = (await hass.async_add_executor_job(remote_play_profiles)
+                                   if rp_available else [])
+                except HostConsoleMismatch:
+                    host_connection = "different_console"
+                    host = {}
+                    host_capabilities = {}
+                    rp_available, rp_profiles = False, []
+                except HostError:
+                    host_connection = "unavailable"
+                    host = {}
+                    host_capabilities = {}
+                    rp_available, rp_profiles = False, []
+                controller_available = host_capabilities.get("controller_profiles") is True
+                try:
+                    controllers = (await hass.async_add_executor_job(controller_profiles)
+                                   if controller_available else [])
+                except HostError:
+                    controllers = []
+                    controller_available = False
+                selected_rp = entry.options.get("setup_rp_profile")
+                return {**setup_status(entry.options),
+                        "host_connection": host_connection,
+                        "ava_paired": engine is not None,
+                        "console": entry.data["console"],
+                        "remote_play_available": rp_available,
+                        "library_scan_available": host_capabilities.get("library_scan") is True,
+                        "rest_wake_available": (host_capabilities.get("rest_wake") is True
+                                                and selected_rp in rp_profiles),
+                        "console_state": host.get("console_state", "unknown"),
+                        "bluetooth_available": host_capabilities.get("bluetooth") is True,
+                        "power_available": host_capabilities.get("power") is True,
+                        "remote_play_profile": selected_rp,
+                        "remote_play_ready": bool(selected_rp and selected_rp in rp_profiles),
+                        "remote_play_profiles": rp_profiles,
+                        "controller_profiles_available": controller_available,
+                        "controller_profiles": controllers}
+            if name == "save_equipment":
+                try:
+                    selected = validate_equipment(
+                        call.data["has_jailbreak"], call.data["controller_type"])
+                except ValueError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
+                hass.config_entries.async_update_entry(
+                    entry, options={**entry.options,
+                                    "setup_has_jailbreak": selected["has_jailbreak"],
+                                    "setup_controller_type": selected["controller_type"]})
+                coordinator.next_scan = 0
+                coordinator.library = None
+                if selected["has_jailbreak"] is False:
+                    await coordinator.async_request_refresh()
+                return selected
+            if name == "save_switch":
+                try:
+                    switch_entity_id = validate_switch_choice(
+                        call.data.get("switch_entity_id", ""),
+                        lambda entity_id: getattr(
+                            hass.states.get(entity_id), "state", None) in ("on", "off"))
+                except ValueError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
+                hass.config_entries.async_update_entry(
+                    entry, options={**entry.options,
+                                    "setup_switch_entity_id": switch_entity_id})
+                return {"switch_entity_id": switch_entity_id}
+            if name == "save_title":
+                if entry.options.get("setup_has_jailbreak") is not True:
+                    raise HomeAssistantError("Choose the jailbreak setup route first")
+                profiles = profile_users(await engine.profile_info())
+                # The application step fetched and verified this inventory already.
+                # Reuse it within the coordinator's short refresh interval.
+                catalog = await coordinator.refresh_library()
+                try:
+                    validate_user_choice(entry.options.get("setup_uid"), profiles)
+                    title_id = validate_title_choice(
+                        call.data["title_id"], verified_catalog_titles(catalog))
+                except ValueError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
+                hass.config_entries.async_update_entry(
+                    entry, options={**entry.options, "setup_title_id": title_id})
+                return {"title_id": title_id}
             if name == "save_setup":
                 profiles = profile_users(await engine.profile_info())
                 catalog = await coordinator.refresh_library(force=True)
@@ -115,7 +423,8 @@ async def async_setup(hass, config):
                     selected = validate_setup(
                         call.data["uid"], call.data["title_id"],
                         call.data.get("switch_entity_id", ""), profiles, titles,
-                        lambda entity_id: hass.states.get(entity_id) is not None,
+                        lambda entity_id: getattr(
+                            hass.states.get(entity_id), "state", None) in ("on", "off"),
                     )
                 except ValueError as exc:
                     raise HomeAssistantError(str(exc)) from exc
@@ -130,11 +439,65 @@ async def async_setup(hass, config):
                 return selected
             if name == "activate_account":
                 return await activate_user(engine, call.data["uid"])
+            if name == "prepare_user":
+                prepared = await prepare_user(engine, call.data["uid"])
+                hass.config_entries.async_update_entry(
+                    entry, options={**entry.options, "setup_uid": prepared["user"]["uid"]})
+                return prepared
+            if name == "pair_remote_play":
+                route = entry.options.get("setup_has_jailbreak")
+                if type(route) is not bool:
+                    raise HomeAssistantError("Save the setup route first")
+                if route:
+                    if engine is None:
+                        raise HomeAssistantError("PS5Upload is required to verify this console profile")
+                    uid = entry.options.get("setup_uid")
+                    profiles = profile_users(await engine.profile_info())
+                    try:
+                        validate_user_choice(uid, profiles)
+                    except ValueError as exc:
+                        raise HomeAssistantError(str(exc)) from exc
+                    user = next(item for item in profiles if item["uid"] == uid)
+                    profile = f"user_{uid}"
+                    account_id_b64 = user["account_id_b64"]
+                else:
+                    profile = call.data.get("profile")
+                    account_id_b64 = call.data.get("account_id_b64")
+                from .ava_wire import address
+                console_ip, _ = address(entry.data["console"])
+                try:
+                    paired = await hass.async_add_executor_job(
+                        pair_remote_play, console_ip, profile, account_id_b64,
+                        call.data["pin"], call.data.get("passcode", ""))
+                except HostError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
+                hass.config_entries.async_update_entry(
+                    entry, options={**entry.options, "setup_rp_profile": paired["profile"]})
+                coordinator.next_scan = 0
+                if route is False:
+                    await coordinator.async_request_refresh()
+                return paired
+            if name == "remove_remote_play":
+                profile = call.data["profile"]
+                try:
+                    if profile not in await hass.async_add_executor_job(remote_play_profiles):
+                        raise HomeAssistantError("Remote Play profile is not paired")
+                    removed = await hass.async_add_executor_job(remove_remote_play, profile)
+                except HostError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
+                if entry.options.get("setup_rp_profile") == profile:
+                    options = dict(entry.options)
+                    options.pop("setup_rp_profile", None)
+                    hass.config_entries.async_update_entry(entry, options=options)
+                    coordinator.next_scan = 0
+                return removed
             if name == "generate_pin":
                 return await generate_pin(engine)
             if name == "pin_status":
                 return validate_pin_status(await engine.pin_status())
             if name == "check_direct":
+                if engine is None:
+                    return {"reachable": False, "version": None, "needs_pairing": True}
                 try:
                     await engine.connect()
                 except (EngineError, ValueError):
@@ -142,6 +505,23 @@ async def async_setup(hass, config):
                 return {"reachable": True, "version": engine.version}
             if name == "list_games":
                 return await coordinator.refresh_library(force=True)
+            if name in ("start_slow_scan", "slow_scan_status"):
+                if entry.options.get("setup_has_jailbreak") is not False:
+                    raise HomeAssistantError("Choose the setup route without jailbreak first")
+                profile = entry.options.get("setup_rp_profile")
+                if not profile:
+                    raise HomeAssistantError("Pair Remote Play before scanning titles")
+                from .ava_wire import address
+                console_ip, _ = address(entry.data["console"])
+                try:
+                    if name == "start_slow_scan":
+                        await hass.async_add_executor_job(require_host_console, entry.data["console"])
+                        return await hass.async_add_executor_job(
+                            start_slow_scan, console_ip, profile, call.data.get("language", "eng"))
+                    return await hass.async_add_executor_job(
+                        slow_scan_status, entry.data["console"], profile)
+                except HostError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
             if name == "running_games":
                 return {"apps": await engine.running()}
             if name == "operations":
@@ -155,15 +535,15 @@ async def async_setup(hass, config):
                 result = await engine.control(action, call.data["title_id"])
             await coordinator.async_request_refresh()
             return {"result": result} if call.return_response else None
-        except EngineError as exc:
+        except (EngineError, PairingError) as exc:
             raise HomeAssistantError(str(exc)) from exc
 
-    names = ("check_direct", "list_games", "running_games", "operations",
-             "users", "setup_status", "save_setup", "activate_account", "generate_pin", "pin_status",
+    names = ("check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status",
+             "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status",
              "launch", "stop", "suspend", "resume", "power")
-    required_response = {"check_direct", "list_games", "running_games", "operations",
-             "users", "setup_status", "save_setup", "activate_account", "generate_pin", "pin_status"}
-    admin = {"users", "setup_status", "save_setup", "activate_account", "generate_pin", "pin_status", "power"}
+    required_response = {"check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status",
+             "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status"}
+    admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "start_slow_scan", "slow_scan_status", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
     for name in names:
         fields = {vol.Optional("entry_id"): str}
         if name == "operations":
@@ -171,7 +551,38 @@ async def async_setup(hass, config):
         elif name == "power":
             fields[vol.Required("action")] = vol.In(
                 ["standby", "shutdown", "reboot"])
-        elif name == "activate_account":
+        elif name == "save_equipment":
+            fields[vol.Required("has_jailbreak")] = bool
+            fields[vol.Required("controller_type")] = vol.In(
+                ["dualshock4", "dualsense", "existing", "none"])
+        elif name == "start_ps5upload":
+            fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
+        elif name == "start_slow_scan":
+            fields[vol.Optional("language", default="eng")] = vol.In(
+                ["eng", "spa", "deu", "fra", "ita", "nld"])
+        elif name == "save_switch":
+            fields[vol.Optional("switch_entity_id", default="")] = str
+        elif name == "save_title":
+            fields[vol.Required("title_id")] = vol.All(str, vol.Length(min=1))
+        elif name == "pair_remote_play":
+            fields[vol.Optional("profile")] = str
+            fields[vol.Optional("account_id_b64")] = str
+            fields[vol.Required("pin")] = vol.All(str, vol.Match(r"^[0-9]{8}$"))
+            fields[vol.Optional("passcode", default="")] = vol.All(str, vol.Match(r"^$|^[0-9]{4}$"))
+        elif name == "remove_remote_play":
+            fields[vol.Required("profile")] = vol.All(str, vol.Match(r"^[A-Za-z0-9._-]{1,32}$"))
+            fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
+        elif name == "archive_controller":
+            fields[vol.Required("name")] = vol.All(str, vol.Match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"))
+            fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
+        elif name == "finish_ava_pairing":
+            fields[vol.Required("code")] = vol.All(str, vol.Match(r"^[0-9]{6}$"))
+        elif name == "reset_setup":
+            fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
+        elif name == "restore_setup":
+            fields[vol.Required("backup_id")] = str
+            fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
+        elif name in ("activate_account", "prepare_user"):
             fields[vol.Required("uid")] = vol.All(
                 int, vol.Range(min=1, max=2**32 - 1))
         elif name == "save_setup":
@@ -194,8 +605,8 @@ async def async_setup(hass, config):
 
 
 async def async_setup_entry(hass, entry):
-    engine = AvaClient(entry.data["console"], entry.data["identity"],
-                       entry.data["peer"])
+    engine = (AvaClient(entry.data["console"], entry.data["identity"], entry.data["peer"])
+              if entry.data.get("identity") and entry.data.get("peer") else None)
     entry.runtime_data = Coordinator(hass, entry, engine)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     schedule_panel(hass, entry)

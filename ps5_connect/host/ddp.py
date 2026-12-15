@@ -1,8 +1,8 @@
-"""Read-only PS5 discovery over the Device Discovery Protocol.
+"""PS5 discovery and credentialed rest-mode wake over DDP.
 
 The status and discovery routines are adapted from
 rp-ps5-homeassistant/rp_ps5/backend/ps5ctl/console.py at 4b38b6e.
-The wake and TCP-probing routines are intentionally outside this service.
+The wake packet is accepted only through a locally paired Remote Play profile.
 """
 
 from __future__ import annotations
@@ -32,7 +32,9 @@ def query(ip: str, timeout: float = 1.5) -> tuple[int | None, dict[str, str]]:
         channel.settimeout(timeout)
         try:
             channel.sendto(SEARCH, (ip, DDP_PORT))
-            data, _ = channel.recvfrom(4096)
+            data, peer = channel.recvfrom(4096)
+            if peer[0] != ip:
+                return None, {}
         except OSError:
             return None, {}
     return parse_response(data)
@@ -47,6 +49,19 @@ def state(ip: str, tries: int = 2) -> str:
         if code == 620:
             return "rest"
     return "unknown"
+
+
+def wake(ip: str, credential: int) -> None:
+    """Send one Remote Play wake packet; the caller must verify the resulting state."""
+    if not isinstance(credential, int) or credential < 0:
+        raise ValueError("Invalid Remote Play wake credential")
+    packet = (
+        "WAKEUP * HTTP/1.1\nclient-type:vr\nauth-type:R\nmodel:w\napp-type:r\n"
+        f"user-credential:{credential}\n"
+        f"device-discovery-protocol-version:{DDP_VERSION}\n"
+    ).encode("ascii")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as channel:
+        channel.sendto(packet, (ip, DDP_PORT))
 
 
 def discover(wait: float = 2.0) -> list[dict[str, str]]:

@@ -1,4 +1,4 @@
-"""Small read-only host service for PS5 Connect's first Home Assistant app."""
+"""Local host service for console discovery and Remote Play registration."""
 
 from __future__ import annotations
 
@@ -10,19 +10,36 @@ import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import ddp
+from library_scan import SlowLibrary
+from controllers import ControllerProfilesError, archive_controller_profile, check_controller_backups, list_controller_profiles, restore_controller_profile
+from remote_play import RemotePlay, RemotePlayError
 
-VERSION = "0.1.0"
+VERSION = "0.2.9"
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
+RP_DATA = Path(os.environ.get("PS5_CONNECT_RP_DATA", "/data/remote_play"))
+CONTROLLER_DATA = Path(os.environ.get("PS5_CONNECT_CONTROLLER_DATA", "/data/controllers"))
+RP_BINARY = os.environ.get("PS5_CONNECT_RP_BINARY", "/usr/local/bin/rp")
+SLOW_LIBRARY = SlowLibrary(RP_DATA, RP_BINARY)
 CAPABILITIES = {
     "ddp_status": True,
     "ddp_discovery": True,
     "remote_play": False,
+    "rest_wake": False,
+    "controller_profiles": True,
+    "library_scan": False,
     "bluetooth": False,
     "power": False,
 }
 LOGGER = logging.getLogger("ps5_connect.host")
+
+
+def capabilities() -> dict:
+    registered = Path(RP_BINARY).is_file()
+    return {**CAPABILITIES, "remote_play": registered, "rest_wake": registered,
+            "library_scan": registered}
 
 
 def configured_ip(path: Path = OPTIONS) -> str | None:
@@ -47,26 +64,38 @@ def snapshot(path: Path = OPTIONS) -> dict:
         "version": VERSION,
         "console_ip": ip,
         "console_state": ddp.state(ip) if ip else "not_configured",
-        "capabilities": CAPABILITIES,
+        "capabilities": capabilities(),
     }
 
 
 def page(title: str, content: str) -> bytes:
+    style = """<style>
+*{box-sizing:border-box}
+body{font:16px/1.5 system-ui;margin:0;min-height:100dvh;background:#0a1124;color:#f3f6ff}
+main{max-width:760px;margin:auto;padding:clamp(18px,5vw,42px)}
+.card{background:#18243d;border:1px solid #3b5276;border-radius:22px;padding:clamp(22px,5vw,34px)}
+h1{font-size:clamp(29px,5vw,38px);line-height:1.15;margin:0 0 16px}
+h2{font-size:19px;margin:0 0 8px}p{margin:0 0 14px}
+a{color:#a2d4ff}a:focus-visible{outline:3px solid #81caff;outline-offset:3px}
+.eyebrow{font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#8fc9ff}
+.primary{display:block;margin:22px 0 16px;padding:15px 18px;min-height:52px;border-radius:13px;
+background:#a2d4ff;color:#071633;font-weight:750;text-align:center;text-decoration:none}
+.primary:hover{background:#c2e4ff}.small{font-size:14px;color:#c4d1e6}
+.status{margin:22px 0;padding:16px;border-radius:14px;background:#101c31;border:1px solid #344f75}
+.status strong{display:block;font-size:18px}.status span{color:#c4d1e6;font-size:14px}
+ul{padding-left:22px}li{margin:.65rem 0}
+</style>"""
     return (
-        "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">"
-        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        f"<title>{html.escape(title)}</title>"
-        "<style>body{font:16px system-ui;margin:auto;max-width:720px;padding:24px;"
-        "background:#0a1124;color:#f3f6ff}main{background:#18243d;border:1px solid #32496b;"
-        "border-radius:18px;padding:24px}a{color:#9fd0ff}h1{margin-top:0}"
-        ".status{font-size:1.4rem;font-weight:700}li{margin:.7rem 0}</style>"
-        "</head><body><main><h1>PS5 Connect</h1>"
-        f"{content}</main></body></html>"
-    ).encode("utf-8")
+        '<!doctype html><html lang="es"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<title>{html.escape(title)}</title>{style}'
+        f'</head><body><main><div class="card"><h1>PS5 Connect</h1>{content}'
+        '</div></main></body></html>'
+    ).encode('utf-8')
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "PS5Connect/0.1"
+    server_version = f"PS5Connect/{VERSION}"
     sys_version = ""
 
     def log_message(self, format: str, *args: object) -> None:
@@ -98,16 +127,58 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "/api/state":
             self.send_json(snapshot())
         elif route == "/api/discover":
-            self.send_json({"ok": True, "consoles": ddp.discover(), "capabilities": CAPABILITIES})
+            self.send_json({"ok": True, "consoles": ddp.discover(), "capabilities": capabilities()})
+        elif route == "/api/rp/profiles":
+            if getattr(self.server, "ingress", False):
+                self.send_json({"ok": False, "error": "local_only"}, 403)
+                return
+            try:
+                self.send_json({"ok": True, "profiles": RemotePlay(RP_DATA, RP_BINARY).profiles()})
+            except RemotePlayError as exc:
+                self.send_json({"ok": False, "error": str(exc)}, 409)
+        elif route in ("/api/rp/titles", "/api/rp/scan/status"):
+            if getattr(self.server, "ingress", False):
+                self.send_json({"ok": False, "error": "local_only"}, 403)
+                return
+            profile = parse_qs(urlsplit(self.path).query).get("profile", [""])[0]
+            try:
+                result = (SLOW_LIBRARY.titles(profile, configured_ip()) if route == "/api/rp/titles"
+                          else SLOW_LIBRARY.status(profile))
+                self.send_json({"ok": True, "console_ip": configured_ip(), **result})
+            except RemotePlayError as exc:
+                self.send_json({"ok": False, "error": str(exc)}, 400)
+        elif route == "/api/controllers":
+            if getattr(self.server, "ingress", False):
+                self.send_json({"ok": False, "error": "local_only"}, 403)
+                return
+            try:
+                self.send_json({"ok": True,
+                                "profiles": list_controller_profiles(CONTROLLER_DATA)})
+            except ControllerProfilesError as exc:
+                self.send_json({"ok": False, "error": str(exc)}, 409)
         elif route in ("/", "/index.html"):
             current = snapshot()
-            status = html.escape(current["console_state"])
+            status = {
+                "on": "PS5 encendida",
+                "rest": "PS5 en reposo",
+                "unknown": "Sin respuesta de la PS5",
+                "not_configured": "Dirección IP pendiente",
+            }.get(current["console_state"], "Estado de consola no disponible")
             ip = html.escape(current["console_ip"] or "sin configurar")
             content = (
-                f"<p>Consola: {ip}</p><p class=\"status\">Estado DDP: {status}</p>"
-                "<p>Esta versión muestra estado y descubre consolas. "
-                "El asistente, encendido y mando Bluetooth siguen en desarrollo.</p>"
-                "<p><a href=\"discover\">Buscar consolas en la red local</a></p>"
+                '<p class="eyebrow">Servicio de conexión</p>'
+                '<p>Esta pantalla comprueba el estado de la consola. La biblioteca, '
+                'los perfiles y la configuración están en el panel principal.</p>'
+                '<a class="primary" href="/ps5-connect-dashboard" target="_top">'
+                'Abrir panel PS5 Connect</a>'
+                '<p class="small">En el panel, abre <strong>Panel</strong> para ver la biblioteca '
+                'y <strong>Configuración</strong> para elegir perfil, aplicación y enchufe. '
+                'También puedes encontrarlo en el menú lateral de Home Assistant.</p>'
+                f'<div class="status"><strong>{html.escape(status)}</strong>'
+                f'<span>Dirección de la consola: {ip}</span></div>'
+                '<p class="small">La opción de IP en Ajustes → Apps solo cambia la dirección '
+                'que usa este servicio para consultar el estado. No configura el panel.</p>'
+                '<p class="small"><a href="discover">Buscar consolas en la red local</a></p>'
             )
             self.send_bytes(200, page("PS5 Connect", content), "text/html; charset=utf-8")
         elif route == "/discover":
@@ -122,6 +193,65 @@ class Handler(BaseHTTPRequestHandler):
                             "text/html; charset=utf-8")
         else:
             self.send_json({"ok": False, "error": "not_found"}, 404)
+
+    def do_POST(self) -> None:
+        if getattr(self.server, "ingress", False) or self.client_address[0] not in ("127.0.0.1", "::1"):
+            self.send_json({"ok": False, "error": "local_only"}, 403)
+            return
+        route = self.path.split("?", 1)[0]
+        if route not in ("/api/rp/pair", "/api/rp/wake", "/api/rp/remove", "/api/rp/scan/start",
+                         "/api/rp/reset", "/api/rp/restore", "/api/controllers/archive",
+                         "/api/controllers/restore", "/api/controllers/check-backups"):
+            self.send_json({"ok": False, "error": "not_found"}, 404)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 4096:
+                raise ValueError("Invalid request length")
+            request = json.loads(self.rfile.read(length))
+            if not isinstance(request, dict):
+                raise ValueError("Invalid request body")
+            if route == "/api/rp/scan/start":
+                if request.get("console_ip") != configured_ip():
+                    raise ValueError("The local app is configured for another console")
+                result = SLOW_LIBRARY.start(request.get("console_ip"),
+                                            request.get("profile"),
+                                            request.get("language", "eng"))
+            elif route == "/api/controllers/check-backups":
+                result = {"names": check_controller_backups(
+                    CONTROLLER_DATA, request.get("backup_ids"))}
+            elif route in ("/api/controllers/archive", "/api/controllers/restore"):
+                if request.get("confirmed") is not True:
+                    raise ValueError("Confirmation is required")
+                result = (archive_controller_profile(CONTROLLER_DATA, request.get("name"))
+                          if route == "/api/controllers/archive" else
+                          restore_controller_profile(CONTROLLER_DATA, request.get("backup_id")))
+            else:
+                client = RemotePlay(RP_DATA, RP_BINARY)
+                if route == "/api/rp/wake":
+                    result = client.wake_from_rest(request.get("console_ip"),
+                                                   request.get("profile"))
+                elif route in ("/api/rp/remove", "/api/rp/reset", "/api/rp/restore"):
+                    if request.get("confirmed") is not True:
+                        raise ValueError("Confirmation is required")
+                    if route == "/api/rp/remove":
+                        result = client.remove(request.get("profile"))
+                    elif route == "/api/rp/reset":
+                        result = client.clear_all()
+                    else:
+                        result = client.restore(request.get("backup_id"))
+                else:
+                    result = client.pair(
+                        request.get("console_ip"), request.get("profile"),
+                        request.get("account_id_b64"), request.get("pin"),
+                        request.get("passcode", ""))
+        except (RemotePlayError, ControllerProfilesError, ValueError) as exc:
+            self.send_json({"ok": False, "error": str(exc)}, 400)
+            return
+        except OSError:
+            self.send_json({"ok": False, "error": "Local profile storage is unavailable"}, 503)
+            return
+        self.send_json({"ok": True, **result})
 
 
 def main() -> None:

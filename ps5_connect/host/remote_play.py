@@ -1,0 +1,304 @@
+"""Local Remote Play registration through the bundled rp client."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import fcntl
+import ipaddress
+import os
+import re
+import secrets
+import stat
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import ddp
+
+
+NAME = re.compile(r"[A-Za-z0-9._-]{1,32}\Z")
+KEY = re.compile(r"[0-9a-fA-F]{32}\Z")
+PIN = re.compile(r"[0-9]{8}\Z")
+PASSCODE = re.compile(r"[0-9]{4}\Z")
+
+
+class RemotePlayError(ValueError):
+    """A safe message suitable for the setup screen."""
+
+
+def private_ipv4(value: str) -> str:
+    try:
+        ip = ipaddress.IPv4Address(value)
+    except (ipaddress.AddressValueError, TypeError) as exc:
+        raise RemotePlayError("Choose the console's local IPv4 address") from exc
+    if not ip.is_private or ip.is_loopback or ip.is_multicast or ip.is_unspecified:
+        raise RemotePlayError("Choose the console's local IPv4 address")
+    return str(ip)
+
+
+def paired_profiles(raw: str) -> list[str]:
+    """Return names only; never expose registration keys or passcodes."""
+    names = []
+    for line in raw.splitlines():
+        fields = line.split()
+        if (len(fields) >= 4 and NAME.fullmatch(fields[0])
+                and KEY.fullmatch(fields[2]) and KEY.fullmatch(fields[3])):
+            names.append(fields[0])
+    return list(dict.fromkeys(names))
+
+
+class RemotePlay:
+    def __init__(self, data: Path, binary: str = "/usr/local/bin/rp") -> None:
+        self.data = Path(data)
+        self.binary = binary
+        self._lock = threading.Lock()
+
+    @property
+    def credentials(self) -> Path:
+        return self.data / ".credentials"
+
+    def profiles(self) -> list[str]:
+        if self.data.is_symlink() or self.credentials.is_symlink():
+            raise RemotePlayError("Remote Play storage is not a regular directory")
+        try:
+            return paired_profiles(self.credentials.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return []
+        except OSError as exc:
+            raise RemotePlayError("Cannot read Remote Play pairings") from exc
+
+    def _wake_credential(self, profile: str) -> int:
+        """Read the selected profile's registration key without returning it to the API."""
+        if not isinstance(profile, str) or not NAME.fullmatch(profile):
+            raise RemotePlayError("Invalid Remote Play profile name")
+        if self.data.is_symlink() or self.credentials.is_symlink():
+            raise RemotePlayError("Remote Play storage is not a regular directory")
+        try:
+            info = self.credentials.stat()
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+                raise RemotePlayError("Remote Play credentials are not a regular file")
+            lines = self.credentials.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise RemotePlayError("Cannot read Remote Play pairings") from exc
+        matches = [fields for line in lines if (fields := line.split()) and
+                   len(fields) >= 4 and fields[0] == profile and
+                   KEY.fullmatch(fields[2]) and KEY.fullmatch(fields[3])]
+        if len(matches) != 1:
+            raise RemotePlayError("Selected Remote Play profile is not paired")
+        try:
+            raw = bytes.fromhex(matches[0][2]).rstrip(b"\0").decode("ascii")
+            if not re.fullmatch(r"[0-9a-fA-F]{1,32}", raw):
+                raise ValueError("Invalid key")
+            return int(raw, 16)
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise RemotePlayError("Remote Play wake credential is invalid") from exc
+
+    def wake_from_rest(self, console_ip: str, profile: str) -> dict:
+        """Wake only a console that reports rest mode; verify that it becomes on."""
+        console_ip = private_ipv4(console_ip)
+        credential = self._wake_credential(profile)
+        current = ddp.state(console_ip)
+        if current == "on":
+            return {"on": True, "source": "already_on"}
+        if current != "rest":
+            raise RemotePlayError("Console did not report rest mode; full shutdown needs Bluetooth")
+        ddp.wake(console_ip, credential)
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            time.sleep(2)
+            if ddp.state(console_ip, tries=1) == "on":
+                return {"on": True, "source": "remote_play_wake"}
+        raise RemotePlayError("Console did not turn on after Remote Play wake")
+
+    def pair(self, console_ip: str, profile: str, account_id_b64: str,
+             pin: str, passcode: str = "") -> dict:
+        """Register one new profile; existing pairings require an explicit reset."""
+        console_ip = private_ipv4(console_ip)
+        if not isinstance(profile, str) or not NAME.fullmatch(profile):
+            raise RemotePlayError("Invalid Remote Play profile name")
+        if not isinstance(account_id_b64, str):
+            raise RemotePlayError("Invalid account ID")
+        try:
+            account_id = base64.b64decode(account_id_b64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise RemotePlayError("Invalid account ID") from exc
+        if len(account_id) != 8:
+            raise RemotePlayError("Invalid account ID")
+        if not isinstance(pin, str) or not PIN.fullmatch(pin):
+            raise RemotePlayError("Enter the eight-digit Remote Play PIN")
+        if not isinstance(passcode, str) or (passcode and not PASSCODE.fullmatch(passcode)):
+            raise RemotePlayError("The profile code needs four digits")
+        if not self._lock.acquire(blocking=False):
+            raise RemotePlayError("Another Remote Play action is running")
+        try:
+            if self.data.is_symlink() or self.credentials.is_symlink():
+                raise RemotePlayError("Remote Play storage is not a regular directory")
+            self.data.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with (self.data / "rp.lock").open("a") as lock_file:
+                try:
+                    fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    raise RemotePlayError("Another Remote Play action is running") from exc
+                if profile in self.profiles():
+                    raise RemotePlayError("This profile is already paired; remove it before pairing again")
+                payload = f"{profile}\n{account_id_b64}\n{pin}\n{passcode}\n"
+                try:
+                    result = subprocess.run(
+                        [self.binary, "--host", console_ip, "add"], input=payload,
+                        text=True, capture_output=True, timeout=120, check=False,
+                        env={"HOME": str(self.data), "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                             "LANG": "C.UTF-8"},
+                    )
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    raise RemotePlayError("Remote Play did not complete; check the console") from exc
+                if result.returncode or profile not in self.profiles():
+                    raise RemotePlayError("Remote Play pairing was not verified; check the console")
+                return {"paired": True, "profile": profile}
+        finally:
+            self._lock.release()
+
+    def remove(self, profile: str) -> dict:
+        """Back up the credential file, then remove one explicitly named profile."""
+        if not isinstance(profile, str) or not NAME.fullmatch(profile):
+            raise RemotePlayError("Invalid Remote Play profile name")
+        if not self._lock.acquire(blocking=False):
+            raise RemotePlayError("Another Remote Play action is running")
+        try:
+            if self.data.is_symlink() or self.credentials.is_symlink():
+                raise RemotePlayError("Remote Play storage is not a regular directory")
+            with (self.data / "rp.lock").open("a") as lock_file:
+                try:
+                    fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    raise RemotePlayError("Another Remote Play action is running") from exc
+                try:
+                    info = self.credentials.stat()
+                    if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+                        raise RemotePlayError("Remote Play credentials are not a regular file")
+                    original = self.credentials.read_bytes()
+                except FileNotFoundError as exc:
+                    raise RemotePlayError("Remote Play profile is not paired") from exc
+                try:
+                    names = paired_profiles(original.decode("utf-8"))
+                except UnicodeDecodeError as exc:
+                    raise RemotePlayError("Remote Play credentials cannot be read") from exc
+                if profile not in names:
+                    raise RemotePlayError("Remote Play profile is not paired")
+                kept = b"".join(line for line in original.splitlines(keepends=True)
+                                if line.split(maxsplit=1)[:1] != [profile.encode("ascii")])
+                backup_id = self._replace_with_backup(original, kept)
+                return {"removed": True, "profile": profile, "backup_id": backup_id}
+        finally:
+            self._lock.release()
+
+    def _replace_with_backup(self, original: bytes, replacement: bytes) -> str:
+        """Persist and read back a private backup before replacing credentials."""
+        backup_dir = self.data / "backups"
+        if backup_dir.is_symlink():
+            raise RemotePlayError("Remote Play backup storage is not a directory")
+        backup_dir.mkdir(mode=0o700, exist_ok=True)
+        os.chmod(backup_dir, 0o700)
+        backup_id = "credentials-" + secrets.token_hex(8)
+        backup = backup_dir / backup_id
+        with os.fdopen(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                              0o600), "wb") as output:
+            output.write(original)
+            output.flush()
+            os.fsync(output.fileno())
+        if backup.read_bytes() != original:
+            raise RemotePlayError("Remote Play backup could not be verified")
+        directory = os.open(backup_dir, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        temporary = self.data / (".credentials." + secrets.token_hex(8) + ".tmp")
+        try:
+            with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                  0o600), "wb") as output:
+                output.write(replacement)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, self.credentials)
+            directory = os.open(self.data, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            temporary.unlink(missing_ok=True)
+        if self.credentials.read_bytes() != replacement:
+            raise RemotePlayError("Remote Play credential change could not be verified")
+        return backup_id
+
+    def clear_all(self) -> dict:
+        """Reset local Remote Play state after a verified private backup."""
+        if not self._lock.acquire(blocking=False):
+            raise RemotePlayError("Another Remote Play action is running")
+        try:
+            if self.data.is_symlink() or self.credentials.is_symlink():
+                raise RemotePlayError("Remote Play storage is not a regular directory")
+            if not self.data.exists():
+                return {"reset": True, "profiles_removed": 0, "backup_id": None}
+            with (self.data / "rp.lock").open("a") as lock_file:
+                try:
+                    fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    raise RemotePlayError("Another Remote Play action is running") from exc
+                try:
+                    info = self.credentials.stat()
+                    if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+                        raise RemotePlayError("Remote Play credentials are not a regular file")
+                    original = self.credentials.read_bytes()
+                except FileNotFoundError:
+                    return {"reset": True, "profiles_removed": 0, "backup_id": None}
+                if not original:
+                    return {"reset": True, "profiles_removed": 0, "backup_id": None}
+                try:
+                    count = len(paired_profiles(original.decode("utf-8")))
+                except UnicodeDecodeError as exc:
+                    raise RemotePlayError("Remote Play credentials cannot be read") from exc
+                backup_id = self._replace_with_backup(original, b"")
+                return {"reset": True, "profiles_removed": count,
+                        "backup_id": backup_id}
+        finally:
+            self._lock.release()
+
+    def restore(self, backup_id: str) -> dict:
+        """Restore a private credential backup after backing up any newer state."""
+        if not isinstance(backup_id, str) or not re.fullmatch(r"credentials-[0-9a-f]{16}", backup_id):
+            raise RemotePlayError("Invalid Remote Play backup ID")
+        if not self._lock.acquire(blocking=False):
+            raise RemotePlayError("Another Remote Play action is running")
+        try:
+            backup_dir = self.data / "backups"
+            backup = backup_dir / backup_id
+            if self.data.is_symlink() or self.credentials.is_symlink() or backup_dir.is_symlink() or backup.is_symlink():
+                raise RemotePlayError("Remote Play storage is not a regular directory")
+            with (self.data / "rp.lock").open("a") as lock_file:
+                try:
+                    fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    raise RemotePlayError("Another Remote Play action is running") from exc
+                try:
+                    info = backup.stat()
+                    if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+                        raise RemotePlayError("Invalid Remote Play backup")
+                    restored = backup.read_bytes()
+                except FileNotFoundError as exc:
+                    raise RemotePlayError("Remote Play backup was not found") from exc
+                try:
+                    paired_profiles(restored.decode("utf-8"))
+                except UnicodeDecodeError as exc:
+                    raise RemotePlayError("Invalid Remote Play backup") from exc
+                current = self.credentials.read_bytes() if self.credentials.exists() else b""
+                if current == restored:
+                    return {"restored": True, "backup_id": backup_id,
+                            "previous_backup_id": None}
+                previous_backup_id = self._replace_with_backup(current, restored)
+                return {"restored": True, "backup_id": backup_id,
+                        "previous_backup_id": previous_backup_id}
+        finally:
+            self._lock.release()

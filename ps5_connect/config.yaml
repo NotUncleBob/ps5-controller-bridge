@@ -1,7 +1,7 @@
 name: PS5 Connect
-version: "0.1.0"
+version: "0.2.9"
 slug: ps5_connect
-description: Local PS5 discovery and status for PS5 Connect
+description: Local PS5 status, Remote Play registration and rest-mode wake for PS5 Connect
 arch:
   - aarch64
   - amd64
@@ -12,7 +12,7 @@ host_network: true
 ingress: true
 ingress_port: 0
 panel_icon: mdi:sony-playstation
-panel_title: PS5 Connect
+panel_title: PS5 Connect · Servicio
 options:
   console_ip: ""
 schema:

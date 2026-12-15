@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "PS5 Connect",
-        "description": "Connect to a PS5Upload helper already running on your console.",
+        "description": "Add your console now. Continue setup in the PS5 Connect panel and pair PS5Upload when it is ready.",
         "data": {"console": "Console IP address or host"}
       },
       "pair": {

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "PS5 Connect",
-        "description": "Conecta con PS5Upload cuando ya esté disponible en tu consola.",
+        "description": "Añade la consola ahora. Continúa la configuración en el panel PS5 Connect y empareja PS5Upload cuando esté listo.",
         "data": {"console": "Dirección IP o nombre de la consola"}
       },
       "pair": {

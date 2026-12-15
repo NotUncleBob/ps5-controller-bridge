@@ -1,0 +1,11 @@
+# Remote Play client provenance
+
+`rp/` is copied from `rp-ps5-homeassistant/rp_ps5/backend/rp` at commit
+`4b38b6e2dfe8a9c45b792538e0f199c58a09d110` (working tree clean for
+these files when copied). Its `SOURCE` file records the earlier upstream base.
+The accompanying GPL-3.0 license is `RP-LICENSE-GPL-3.0.txt`.
+
+This client provides standard Remote Play registration and control for the
+PS5 Connect app. The executable is built in the app image from these sources
+and a pinned chiaki-ng source revision. No compiled binaries or console
+credentials are included in this repository.

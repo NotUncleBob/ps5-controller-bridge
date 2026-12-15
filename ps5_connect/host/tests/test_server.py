@@ -1,20 +1,31 @@
-"""Offline checks for the read-only app. No PS5 or Home Assistant connection."""
+"""Offline checks for the local app API. No PS5 or Home Assistant connection."""
 
 import json
+import stat
 import sys
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 HOST = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOST))
 import ddp  # noqa: E402
+import controllers  # noqa: E402
 import server  # noqa: E402
+import library_scan  # noqa: E402
 
 
 class DdpTests(unittest.TestCase):
+    def test_query_does_not_accept_another_console_response(self):
+        with mock.patch.object(ddp.socket, "socket") as socket:
+            socket.return_value.__enter__.return_value.recvfrom.return_value = (
+                b"HTTP/1.1 200 OK\n", ("192.168.1.9", 9302))
+            self.assertEqual(ddp.query("192.168.1.8"), (None, {}))
+
     def test_parses_console_response(self):
         code, fields = ddp.parse_response(
             b"HTTP/1.1 200 OK\nhost-name:Living Room\nhost-type:PS5\n")
@@ -26,14 +37,137 @@ class DdpTests(unittest.TestCase):
         self.assertIsNone(code)
         self.assertEqual(fields["host-name"], "PS5")
 
-
     def test_no_ddp_answer_is_unknown(self):
         with mock.patch.object(ddp, "query", return_value=(None, {})) as query:
             self.assertEqual(ddp.state("192.168.1.50"), "unknown")
         self.assertEqual(query.call_count, 2)
 
 
+class ControllerArchiveTests(unittest.TestCase):
+    def test_lists_native_ps5ctl_identity_without_secret_fields(self):
+        root = Path("/data/controllers")
+        folder = root / "ds4"
+        def file_info(path):
+            return SimpleNamespace(st_mode=stat.S_IFREG,
+                                   st_size=1000 if path.name == "record.bin" else 100)
+        with (mock.patch.object(controllers.Path, "is_symlink", return_value=False),
+              mock.patch.object(controllers.Path, "is_dir", return_value=True),
+              mock.patch.object(controllers.Path, "exists", return_value=True),
+              mock.patch.object(controllers.Path, "iterdir", return_value=[folder]),
+              mock.patch.object(controllers.Path, "stat", file_info),
+              mock.patch.object(controllers.Path, "read_text",
+                                return_value='{"type":"dualshock4","address":"private"}')):
+            rows = controllers.list_controller_profiles(root)
+        self.assertEqual(rows, [{"name": "ds4", "type": "dualshock4",
+                                 "format": "ps5ctl", "has_record": True}])
+
+    def test_restore_keeps_archive_for_repeated_recovery(self):
+        root = Path("/data/controllers")
+        manifest = {"controller.json": "fingerprint"}
+        with (mock.patch.object(controllers.Path, "is_symlink", return_value=False),
+              mock.patch.object(controllers.Path, "is_dir", return_value=True),
+              mock.patch.object(controllers.Path, "exists", return_value=False),
+              mock.patch.object(controllers.shutil, "copytree") as copytree,
+              mock.patch.object(controllers.os, "rename") as rename,
+              mock.patch.object(controllers, "_sync_directory"),
+              mock.patch.object(controllers, "_manifest", return_value=manifest)):
+            result = controllers.restore_controller_profile(
+                root, "ds4-0123456789abcdef")
+        self.assertTrue(result["restored"])
+        self.assertEqual(copytree.call_args.args[0],
+                         root.parent / "controller_backups" / "ds4-0123456789abcdef")
+        self.assertEqual(rename.call_count, 1)
+        self.assertEqual(rename.call_args.args[1], root / "ds4")
+
+    def test_archives_only_after_inventory_and_verifies_content(self):
+        root = Path("/data/controllers")
+        manifest = {"profile.json": "fingerprint"}
+        with (mock.patch.object(controllers.Path, "is_symlink", return_value=False),
+              mock.patch.object(controllers.Path, "is_dir", return_value=True),
+              mock.patch.object(controllers.Path, "exists", return_value=False),
+              mock.patch.object(controllers.Path, "mkdir"),
+              mock.patch.object(controllers.os, "chmod"),
+              mock.patch.object(controllers.os, "rename") as rename,
+              mock.patch.object(controllers, "_sync_directory"),
+              mock.patch.object(controllers, "list_controller_profiles",
+                                return_value=[{"name": "ds4"}]),
+              mock.patch.object(controllers, "_manifest", return_value=manifest)):
+            result = controllers.archive_controller_profile(root, "ds4")
+        self.assertTrue(result["removed"])
+        self.assertEqual(rename.call_count, 1)
+        self.assertEqual(rename.call_args.args[0], root / "ds4")
+        self.assertEqual(rename.call_args.args[1].parent, root.parent / "controller_backups")
+
+    def test_failed_verification_rolls_archive_back(self):
+        root = Path("/data/controllers")
+        with (mock.patch.object(controllers.Path, "is_symlink", return_value=False),
+              mock.patch.object(controllers.Path, "is_dir", return_value=True),
+              mock.patch.object(controllers.Path, "exists", return_value=False),
+              mock.patch.object(controllers.Path, "mkdir"),
+              mock.patch.object(controllers.os, "chmod"),
+              mock.patch.object(controllers.os, "rename") as rename,
+              mock.patch.object(controllers, "_sync_directory"),
+              mock.patch.object(controllers, "list_controller_profiles",
+                                return_value=[{"name": "ds4"}]),
+              mock.patch.object(controllers, "_manifest",
+                                side_effect=[{"profile.json": "before"},
+                                             {"profile.json": "after"}])):
+            with self.assertRaises(controllers.ControllerProfilesError):
+                controllers.archive_controller_profile(root, "ds4")
+        self.assertEqual(rename.call_count, 2)
+        self.assertEqual(rename.call_args_list[0].args,
+                         tuple(reversed(rename.call_args_list[1].args)))
+
+
 class AppTests(unittest.TestCase):
+    def test_controller_inventory_and_archive_are_local_only(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        base = f"http://127.0.0.1:{httpd.server_port}"
+        body = json.dumps({"name": "ds4", "confirmed": True}).encode()
+        archive = Request(base + "/api/controllers/archive", data=body,
+                          headers={"Content-Type": "application/json"})
+        try:
+            with mock.patch.object(server, "list_controller_profiles",
+                                   return_value=[{"name": "ds4", "type": "dualshock4",
+                                                  "format": "ps5ctl", "has_record": True}]):
+                with urlopen(base + "/api/controllers", timeout=3) as response:
+                    listed = json.load(response)
+            self.assertEqual(listed["profiles"][0]["name"], "ds4")
+            self.assertNotIn("address", listed["profiles"][0])
+            with mock.patch.object(server, "archive_controller_profile",
+                                   return_value={"removed": True, "name": "ds4",
+                                                 "backup_id": "ds4-0123456789abcdef"}) as moved:
+                with urlopen(archive, timeout=3) as response:
+                    result = json.load(response)
+                self.assertTrue(result["removed"])
+                moved.assert_called_once_with(server.CONTROLLER_DATA, "ds4")
+            check = Request(base + "/api/controllers/check-backups",
+                            data=json.dumps({"backup_ids": ["ds4-0123456789abcdef"]}).encode(),
+                            headers={"Content-Type": "application/json"})
+            with mock.patch.object(server, "check_controller_backups",
+                                   return_value=["ds4"]) as preflight:
+                with urlopen(check, timeout=3) as response:
+                    checked = json.load(response)
+            self.assertEqual(checked["names"], ["ds4"])
+            preflight.assert_called_once_with(server.CONTROLLER_DATA,
+                                              ["ds4-0123456789abcdef"])
+            httpd.ingress = True
+            with self.assertRaises(HTTPError) as denied:
+                urlopen(archive, timeout=3)
+            self.assertEqual(denied.exception.code, 403)
+            denied.exception.close()
+            with self.assertRaises(HTTPError) as denied:
+                urlopen(base + "/api/controllers", timeout=3)
+            self.assertEqual(denied.exception.code, 403)
+            denied.exception.close()
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
     def test_restricts_configured_address_to_private_ipv4(self):
         path = Path("/not-used/options.json")
         with mock.patch.object(Path, "read_text", return_value='{"console_ip":"192.168.1.50"}'):
@@ -64,6 +198,146 @@ class AppTests(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
             worker.join(timeout=3)
+
+    def test_pairing_endpoint_is_local_only_and_returns_no_credentials(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        body = {"console_ip": "192.168.1.8", "profile": "user_7",
+                "account_id_b64": "AQIDBAUGBwg=", "pin": "12345678"}
+        request = Request(f"http://127.0.0.1:{httpd.server_port}/api/rp/pair",
+                          data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        try:
+            with mock.patch.object(server.RemotePlay, "pair",
+                                   return_value={"paired": True, "profile": "user_7"}) as pair:
+                with urlopen(request, timeout=3) as response:
+                    result = json.load(response)
+            self.assertEqual(result, {"ok": True, "paired": True, "profile": "user_7"})
+            self.assertNotIn(body["pin"], json.dumps(result))
+            pair.assert_called_once_with("192.168.1.8", "user_7", "AQIDBAUGBwg=", "12345678", "")
+            httpd.ingress = True
+            with self.assertRaises(HTTPError) as denied:
+                urlopen(request, timeout=3)
+            self.assertEqual(denied.exception.code, 403)
+            denied.exception.close()
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
+    def test_wake_endpoint_returns_only_verified_state_and_is_local_only(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        request = Request(f"http://127.0.0.1:{httpd.server_port}/api/rp/wake",
+                          data=json.dumps({"console_ip": "192.168.1.8",
+                                           "profile": "user_7"}).encode())
+        try:
+            with mock.patch.object(server.RemotePlay, "wake_from_rest",
+                                   return_value={"on": True, "source": "remote_play_wake"}) as wake:
+                with urlopen(request, timeout=3) as response:
+                    result = json.load(response)
+            self.assertEqual(result, {"ok": True, "on": True,
+                                      "source": "remote_play_wake"})
+            wake.assert_called_once_with("192.168.1.8", "user_7")
+            httpd.ingress = True
+            with self.assertRaises(HTTPError) as denied:
+                urlopen(request, timeout=3)
+            self.assertEqual(denied.exception.code, 403)
+            denied.exception.close()
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
+    def test_removal_requires_confirmation_and_returns_backup_reference(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        url = f"http://127.0.0.1:{httpd.server_port}/api/rp/remove"
+        try:
+            with mock.patch.object(server.RemotePlay, "remove",
+                                   return_value={"removed": True, "profile": "old",
+                                                 "backup_id": "credentials-1234"}) as remove:
+                request = Request(url, data=json.dumps({"profile": "old"}).encode())
+                with self.assertRaises(HTTPError) as denied:
+                    urlopen(request, timeout=3)
+                self.assertEqual(denied.exception.code, 400)
+                denied.exception.close()
+                remove.assert_not_called()
+                request = Request(url, data=json.dumps({"profile": "old", "confirmed": True}).encode())
+                with urlopen(request, timeout=3) as response:
+                    result = json.load(response)
+                self.assertEqual(result, {"ok": True, "removed": True,
+                                          "profile": "old", "backup_id": "credentials-1234"})
+                remove.assert_called_once_with("old")
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
+    def test_full_reset_and_restore_require_confirmation(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        base = f"http://127.0.0.1:{httpd.server_port}/api/rp"
+        try:
+            with mock.patch.object(server.RemotePlay, "clear_all",
+                                   return_value={"reset": True, "profiles_removed": 2,
+                                                 "backup_id": "credentials-0123456789abcdef"}) as clear:
+                request = Request(base + "/reset", data=b"{}")
+                with self.assertRaises(HTTPError) as denied:
+                    urlopen(request, timeout=3)
+                denied.exception.close()
+                clear.assert_not_called()
+                request = Request(base + "/reset", data=b'{"confirmed":true}')
+                with urlopen(request, timeout=3) as response:
+                    result = json.load(response)
+                self.assertEqual(result["profiles_removed"], 2)
+            with mock.patch.object(server.RemotePlay, "restore",
+                                   return_value={"restored": True,
+                                                 "backup_id": "credentials-0123456789abcdef",
+                                                 "previous_backup_id": None}) as restore:
+                body = {"confirmed": True, "backup_id": "credentials-0123456789abcdef"}
+                request = Request(base + "/restore", data=json.dumps(body).encode())
+                with urlopen(request, timeout=3) as response:
+                    result = json.load(response)
+                self.assertTrue(result["restored"])
+                restore.assert_called_once_with(body["backup_id"])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
+
+class SlowLibraryTests(unittest.TestCase):
+    def test_accepts_complete_rp_inventory_and_rejects_missing_place(self):
+        first = {"category": "game", "index": 1, "name": "Game One",
+                 "certain": True, "cover": "game-001.png"}
+        second = {**first, "index": 2, "name": "Game Two",
+                  "cover": "game-002.png"}
+        self.assertEqual(library_scan.parse_titles(
+            json.dumps(first) + "\n" + json.dumps(second), "game"), [first, second])
+        second["index"] = 3
+        with self.assertRaises(library_scan.RemotePlayError):
+            library_scan.parse_titles(
+                json.dumps(first) + "\n" + json.dumps(second), "game")
+
+    def test_saved_inventory_cannot_be_used_for_another_console(self):
+        saved = json.dumps({"console_ip": "192.168.1.60", "titles": []})
+        scanner = library_scan.SlowLibrary(Path("/data/remote_play"), "/usr/local/bin/rp")
+        with (mock.patch.object(Path, "is_symlink", return_value=False),
+              mock.patch.object(Path, "stat", return_value=SimpleNamespace(
+                  st_mode=stat.S_IFREG, st_size=len(saved))),
+              mock.patch.object(Path, "read_text", return_value=saved)):
+            with self.assertRaises(library_scan.RemotePlayError):
+                scanner.titles("profile", "192.168.1.61")
+            self.assertEqual(scanner.titles("profile", "192.168.1.60"),
+                             {"titles": [], "complete": True})
 
 
 if __name__ == "__main__":

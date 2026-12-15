@@ -33,11 +33,12 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 address(console)
                 await self.async_set_unique_id(f"ava1|{console}")
                 self._abort_if_unique_id_configured()
-                return await self._begin_ava(console)
+                return self.async_create_entry(
+                    title=f"PS5 Connect · {console}",
+                    data={"transport": "ava1", "console": console},
+                    options={"show_panel": True})
             except ValueError:
                 errors["base"] = "invalid_input"
-            except EngineError:
-                errors["base"] = "cannot_connect"
         return self.async_show_form(
             step_id="user", errors=errors,
             data_schema=vol.Schema({vol.Required("console"): str}),

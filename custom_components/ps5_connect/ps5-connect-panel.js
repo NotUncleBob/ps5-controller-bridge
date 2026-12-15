@@ -114,6 +114,11 @@ button.loading::after{content:"";position:absolute;bottom:0;left:0;width:38%;hei
 @keyframes update-progress{from{transform:translateX(-100%)}to{transform:translateX(270%)}}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #81caff;outline-offset:3px}
 .primary,button.selected{background:#a2d4ff;color:#071633;border-color:transparent}
+.release-link{display:inline-flex;align-items:center;justify-content:center;padding:10px 16px;border-radius:12px;background:#a2d4ff;color:#071633;font-size:14px;font-weight:600;text-decoration:none}
+.release-link:focus-visible{outline:3px solid #81caff;outline-offset:3px}
+#release{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:16px;padding:15px 18px;background:#112e45;border:1px solid #265879;border-radius:16px}
+#release small{display:block;margin-top:3px}
+#releases-footer{display:flex;justify-content:flex-end;margin-top:14px}
 #status{font-size:13px;color:#75e7c6;background:none;border:0;padding:4px 0;border-radius:0}
 #status:not(:disabled){text-decoration:underline;text-underline-offset:3px}
 #status:disabled{opacity:1;cursor:default}#status.off{color:#ffc898}
@@ -139,14 +144,38 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 #main-tabs button{min-height:42px}
 #setup-view{margin-top:26px}
 #setup-view>p{margin-top:10px;max-width:760px}
-.setup-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;margin-top:20px}
+#setup-stages{display:flex;flex-wrap:nowrap;gap:7px;overflow-x:auto;padding:8px 0 12px;max-width:760px}
+#setup-stages button{white-space:nowrap;flex:none}
+#setup-stages button[aria-current=step]{background:#1f5f9a;color:#fff;border-color:#5cadff}
+.equipment-card{max-width:760px;margin-top:20px}
+.equipment-card .actions{justify-content:flex-end}
+.equipment-card select{width:100%}
+#equipment-notice{margin-top:10px;color:#ffda9e}
+#jailbreak-ready-dialog [role=status]{color:#ffda9e}
+#ava-pairing label{display:block;margin:12px 0 6px;font-weight:700}
+#ava-pairing input{width:100%}
+.setup-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:20px;max-width:760px}
 .setup-card{padding:18px;border:1px solid #344f75;border-radius:18px;background:#111f37}
+#setup-summary{max-width:760px;margin-top:20px}
+#setup-summary .actions{justify-content:flex-end}
 .setup-card label{display:block;font-weight:700}
 .setup-card select{display:block;width:100%;margin:10px 0;background:#101c31}
 .setup-card small{display:block;line-height:1.45}
+.setup-card input{display:block;width:100%;margin:10px 0;background:#101c31}
+.setup-card .code-preview{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.setup-card .code-preview span{display:inline-flex;align-items:baseline;gap:3px;padding:6px 10px;border:1px solid #344f75;border-radius:9px}
+.setup-card .code-preview small{display:inline;color:#aabbd6}
 .setup-actions{justify-content:flex-end;margin-top:18px}
 #setup-validation{margin-top:10px;color:#aabbd6}
 #setup-notice{margin-top:8px;color:#ffda9e}
+.setup-diagnostics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:10px;margin:14px 0 0}
+.setup-diagnostics>div{min-width:0;padding:12px;border:1px solid #344f75;border-radius:12px;background:#101c31}
+.setup-diagnostics dt{font-size:12px;color:#aabbd6}
+.setup-diagnostics dd{margin:4px 0 0;font-weight:700;overflow-wrap:anywhere}
+.setup-maintenance{margin-top:28px}
+.setup-maintenance p{margin-top:8px;color:#aabbd6}
+.setup-maintenance .actions{justify-content:flex-end}
+#reset-setup-result{overflow-wrap:anywhere;color:#ffda9e}
 @media(max-width:640px){#main-tabs button{flex:1}#setup-view .row{align-items:flex-start}.setup-actions button{width:100%;min-height:46px}}
 @media(max-width:640px){main{padding:18px 14px 42px}h1{font-size:24px}header{gap:8px}header button{padding:8px}article{gap:12px;padding:12px}article img,article .fallback{width:82px}.actions{gap:5px}.actions button{padding:8px;font-size:12px}#games{grid-template-columns:repeat(3,1fr);gap:16px 9px}.tile{font-size:13px}nav input{flex-basis:100%;order:3}nav button{padding:8px 12px}}
 #users{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;margin-top:14px}
@@ -161,13 +190,16 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 #pad-dialog{width:min(620px,calc(100vw - 20px));max-width:620px;max-height:calc(100dvh - 20px);padding:12px}
 #pad-dialog ps5-connect-pad{display:block}
 #pad-dialog .pad-explainer{margin:8px 8px 12px;color:#c7d6ee;font-size:14px}
+#pad-dialog>.actions{position:sticky;bottom:0;z-index:2;background:#14223c;padding:12px 4px 4px}
 @media(max-width:640px){#pad-dialog{padding:8px}#controller-ui .actions button{min-height:44px}}
 </style>
 <main>
 <header><h1>PS5<span> Connect</span></h1><div class="row"><button id="status" type="button"></button></div></header>
 <div id="main-tabs" role="tablist" aria-label="Secciones de PS5 Connect"><button id="tab-panel" type="button" role="tab" aria-controls="panel-view" aria-selected="true" class="selected">Panel</button><button id="tab-setup" type="button" role="tab" aria-controls="setup-view" aria-selected="false" tabindex="-1">Configuración</button></div>
 <div id="panel-view" role="tabpanel" aria-labelledby="tab-panel">
+<div id="release" role="status" hidden><div><strong id="release-title"></strong><small id="release-detail"></small></div><a class="release-link" href="https://github.com/phantomptr/ps5upload/releases" target="_blank" rel="noopener noreferrer">Ver versión</a></div>
 <div id="power" class="actions"></div>
+<div id="releases-footer"><a class="release-link" href="https://github.com/phantomptr/ps5upload/releases" target="_blank" rel="noopener noreferrer">Ver versiones de PS5Upload</a></div>
 <div id="notice" role="status"></div>
 <section id="accounts" class="section" hidden><div class="row"><h2>Usuarios</h2><button id="refresh-users" type="button">Actualizar</button></div><div id="users"></div>
 <div id="pin"><div class="row"><h3>Remote Play</h3><button id="generate-pin" type="button">Generar PIN</button></div><div id="pin-status" role="status" class="muted">Sin PIN activo.</div></div></section>
@@ -180,16 +212,26 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <div id="games"></div></section></div>
 <section id="setup-view" role="tabpanel" aria-labelledby="tab-setup" hidden>
 <div class="row"><h2>Configuración</h2><button id="refresh-setup" type="button">Actualizar datos</button></div>
-<p class="muted">Selecciona un perfil, una aplicación instalada y, si corresponde, el enchufe que alimenta la consola. Estas elecciones se guardan en Home Assistant.</p>
+<nav id="setup-stages" aria-label="Pasos de configuración"></nav>
+<section id="equipment-card" class="setup-card equipment-card" aria-labelledby="equipment-title"><h3 id="equipment-title">Equipamiento</h3>
+<label for="equipment-jailbreak">¿Quieres iniciar con jailbreak?</label><select id="equipment-jailbreak"><option value="">Elige una opción</option><option value="yes">Sí</option><option value="no">No</option></select>
+<label for="equipment-controller">¿Qué mando usarás?</label><select id="equipment-controller"><option value="">Elige un mando</option><option value="dualsense">DualSense</option><option value="dualshock4">DualShock 4</option><option value="existing">Identidad ya guardada</option><option value="none">Sin mando compatible</option></select>
+<div class="actions"><button id="save-equipment" type="button" class="primary" disabled>Guardar equipamiento</button></div><p id="equipment-notice" role="status"></p></section>
 <div class="setup-grid">
-<div class="setup-card"><label for="setup-user">Perfil de la consola</label><select id="setup-user" aria-describedby="setup-user-help"><option value="">Elige un perfil</option></select><small id="setup-user-help">Solo se pueden elegir perfiles con una cuenta activa y un ID disponible. Puedes activar una cuenta desde Panel → Usuarios.</small></div>
-<div class="setup-card"><label for="setup-title">Aplicación instalada</label><select id="setup-title" aria-describedby="setup-title-help"><option value="">Elige una aplicación</option></select><small id="setup-title-help">El catálogo se lee desde la consola; no hace falta escanear títulos manualmente.</small></div>
-<div class="setup-card"><label for="setup-switch">Enchufe de alimentación</label><select id="setup-switch" aria-describedby="setup-switch-help"><option value="">Sin enchufe</option></select><small id="setup-switch-help">Los interruptores de Home Assistant se cargan al abrir esta pantalla.</small><small id="setup-switch-count"></small></div>
+<div id="profile-card" class="setup-card"><label for="setup-user">Perfil de la consola</label><select id="setup-user" aria-describedby="setup-user-help"><option value="">Elige un perfil</option></select><small id="setup-user-help">Selecciona un perfil de la consola. Se comprobará y, si necesita activación, se verificará antes de continuar.</small><div class="actions"><button id="prepare-user" type="button" class="primary" disabled>Continuar con este perfil</button></div><small id="prepare-user-status" role="status"></small></div>
+<div id="remote-play-card" class="setup-card"><h3>Uso a distancia</h3><small id="rp-help">Selecciona y verifica primero el perfil de la consola. Después registra Uso a distancia con un PIN de ocho dígitos.</small><div id="rp-manual-fields" hidden><label for="rp-profile">Nombre local del perfil</label><input id="rp-profile" type="text" maxlength="32" autocomplete="off"><label for="rp-account">ID de cuenta (base64)</label><input id="rp-account" type="text" autocomplete="off" spellcheck="false"></div><label for="rp-pin">PIN de Uso a distancia (ocho dígitos)</label><input id="rp-pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off"><div class="actions"><button id="rp-generate-pin" type="button">Generar PIN en la consola</button><button id="rp-code" type="button">Código de acceso del perfil</button></div><div id="rp-code-display" class="code-preview" aria-live="polite"></div><div class="actions"><button id="pair-remote-play" type="button" class="primary" disabled>Emparejar Uso a distancia</button><button id="continue-remote-play" type="button" class="primary" hidden>Continuar</button></div><div id="rp-existing-wrap" hidden><label for="rp-existing">Perfiles locales ya emparejados</label><select id="rp-existing"></select><div class="actions"><button id="remove-remote-play" type="button" class="danger">Quitar perfil elegido</button></div></div><small id="rp-status" role="status"></small></div>
+<div id="application-card" class="setup-card"><label for="setup-title">Aplicación de liberación</label><select id="setup-title" aria-describedby="setup-title-help"><option value="">Elige una aplicación</option></select><small id="setup-title-help">Selecciona la aplicación que usarás para liberar la consola. El catálogo se lee desde PS5Upload.</small><div class="actions"><button id="save-title" type="button" class="primary" disabled>Continuar con esta aplicación</button></div><small id="save-title-status" role="status"></small></div>
+<div id="library-card" class="setup-card"><h3>Biblioteca</h3><p>Se revisará cada título mediante Uso a distancia. Este proceso puede tardar varios minutos.</p><p id="library-scan-progress" role="status">Preparando el escaneo…</p><div class="actions"><button id="retry-library-scan" type="button">Reintentar escaneo</button></div></div>
+<div id="switch-card" class="setup-card"><label for="setup-switch">Enchufe de alimentación</label><select id="setup-switch" aria-describedby="setup-switch-help"><option value="">Sin enchufe</option></select><small id="setup-switch-help">Los interruptores de Home Assistant se cargan al abrir esta pantalla.</small><small id="setup-switch-count"></small><div class="actions"><button id="save-switch" type="button" class="primary" disabled>Guardar elección de enchufe</button></div><small id="save-switch-status" role="status"></small></div>
 </div>
-<div class="actions setup-actions"><button id="save-setup" type="button" class="primary" disabled>Guardar elecciones</button></div>
+<section id="setup-summary" class="setup-card" hidden><h3>Preparación guardada</h3><p>Las elecciones de esta etapa están guardadas. Aún falta verificar el mando Bluetooth y probar el encendido para completar la configuración.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
 <p id="setup-validation" aria-live="polite"></p><p id="setup-notice" role="status"></p>
-<p class="muted">Estas preferencias aún no ejecutan el encendido de la consola.</p>
-</section></main><dialog aria-label="PS5 Connect"></dialog><dialog id="pad-dialog" aria-label="Mando PS5 Connect"></dialog>`;
+<section class="section" aria-labelledby="setup-diagnostics-title"><h3 id="setup-diagnostics-title">Diagnóstico</h3>
+<dl class="setup-diagnostics"><div><dt>Conexión AVA1</dt><dd id="diag-connection">Pendiente</dd></div><div><dt>Versión de PS5Upload</dt><dd id="diag-version">Pendiente</dd></div><div><dt>App local</dt><dd id="diag-host">Pendiente</dd></div><div><dt>Perfiles</dt><dd id="diag-profiles">Pendiente</dd></div><div><dt>Uso a distancia</dt><dd id="diag-remote-play">Pendiente</dd></div><div><dt>Aplicaciones</dt><dd id="diag-catalog">Pendiente</dd></div><div><dt>Enchufes</dt><dd id="diag-switches">Pendiente</dd></div><div><dt>Mando Bluetooth</dt><dd id="diag-bluetooth">Pendiente</dd></div><div><dt>Encendido</dt><dd id="diag-power">Pendiente</dd></div><div><dt>Elecciones</dt><dd id="diag-selection">Pendiente</dd></div></dl></section>
+<section class="setup-card setup-maintenance" aria-labelledby="controller-profile-title"><h3 id="controller-profile-title">Identidades de mandos guardadas</h3><p>Identidades locales disponibles para el control Bluetooth.</p><label for="controller-profile">Identidad</label><select id="controller-profile"><option value="">Sin identidades guardadas</option></select><div class="actions"><button id="open-remove-controller" type="button" class="danger" disabled>Quitar identidad elegida</button></div><p id="controller-profile-status" role="status"></p></section>
+<section class="setup-card setup-maintenance" aria-labelledby="setup-maintenance-title"><h3 id="setup-maintenance-title">Reiniciar configuración de PS5 Connect</h3><p>Se guardarán y verificarán copias privadas antes de quitar el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones del asistente. La dirección de la consola se conserva.</p><div class="actions"><button id="open-reset-setup" type="button" class="danger">Reiniciar configuración</button></div><p id="reset-setup-result" role="status"></p><label for="restore-backup-id">Restaurar un respaldo</label><input id="restore-backup-id" type="text" autocomplete="off" spellcheck="false" placeholder="ps5_connect.setup_backup…"><div class="actions"><button id="open-restore-setup" type="button">Revisar restauración</button></div><p id="restore-setup-result" role="status"></p></section>
+<p class="muted">El panel puede reactivar la consola desde reposo con Uso a distancia. El encendido desde apagado y la prueba final siguen pendientes.</p>
+</section></main><dialog aria-label="PS5 Connect"></dialog><dialog id="pad-dialog" aria-label="Mando PS5 Connect"></dialog><dialog id="remove-controller-dialog" aria-labelledby="remove-controller-title"><h2 id="remove-controller-title">Quitar identidad del mando</h2><p id="remove-controller-description"></p><p>La identidad se moverá íntegra a un archivo privado comprobado. Dejará de estar disponible para controlar la consola.</p><p id="remove-controller-status" role="status"></p><div class="actions"><button id="cancel-remove-controller" type="button">Cancelar</button><button id="confirm-remove-controller" type="button" class="primary">Archivar y quitar</button></div></dialog><dialog id="remove-rp-dialog" aria-labelledby="remove-rp-title"><h2 id="remove-rp-title">Quitar Uso a distancia</h2><p id="remove-rp-description"></p><p>Se guardará y comprobará una copia privada de las credenciales antes de quitar este perfil. Podrás emparejarlo de nuevo con otro PIN.</p><p id="remove-rp-status" role="status"></p><div class="actions"><button id="cancel-remove-rp" type="button">Cancelar</button><button id="confirm-remove-rp" type="button" class="primary">Respaldar y quitar</button></div></dialog><dialog id="reset-setup-dialog" aria-labelledby="reset-setup-title"><h2 id="reset-setup-title">Reiniciar configuración</h2><p>Se respaldarán y quitarán el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones del asistente. Tendrás que configurarlos de nuevo. La dirección de la consola seguirá guardada.</p><p id="reset-setup-status" role="status"></p><div class="actions"><button id="cancel-reset-setup" type="button">Cancelar</button><button id="confirm-reset-setup" type="button" class="primary">Respaldar y reiniciar</button></div></dialog><dialog id="restore-setup-dialog" aria-labelledby="restore-setup-title"><h2 id="restore-setup-title">Restaurar configuración</h2><p id="restore-setup-description"></p><p>Se restaurarán el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones guardadas en ese respaldo. Se respaldarán primero la configuración y los emparejamientos locales actuales.</p><p id="restore-setup-status" role="status"></p><div class="actions"><button id="cancel-restore-setup" type="button">Cancelar</button><button id="confirm-restore-setup" type="button" class="primary">Restaurar respaldo</button></div></dialog><dialog id="jailbreak-ready-dialog" aria-label="Preparar PS5Upload"><h2>Consola liberada</h2><p>Para continuar, la PS5 debe estar encendida y liberada, con el cargador ELF activo. Al confirmar, PS5 Connect iniciará PS5Upload desde su release oficial solo si todavía no responde.</p><p id="jailbreak-ready-status" role="status"></p><div id="ava-pairing" hidden><p>PS5Upload necesita emparejarse con Home Assistant. Abre su ventana de emparejamiento en la consola e introduce aquí el código de seis dígitos.</p><label for="ava-pairing-code">Código de PS5Upload</label><input id="ava-pairing-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off"><div class="actions"><button id="finish-ava-pairing" type="button" class="primary">Emparejar PS5Upload</button></div></div><div class="actions"><button id="close-jailbreak-ready" type="button">Cerrar</button><button id="confirm-jailbreak-ready" type="button" class="primary">Ya tengo mi consola liberada</button></div></dialog>`;
     this.q = s => root.querySelector(s);
     this.q("input").oninput = () => this.grid();
     this.q("#refresh-users").onclick = () => this.loadUsers(true);
@@ -207,13 +249,56 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.q("#tab-"+target).focus();
     };
     this.q("#refresh-setup").onclick = () => this.loadSetup(true);
-    this.q("#save-setup").onclick = () => this.saveSetup();
+    this.q("#open-reset-setup").onclick = () => {
+      this.q("#reset-setup-status").textContent="";
+      this.q("#reset-setup-dialog").showModal();
+    };
+    this.q("#cancel-reset-setup").onclick = () => this.q("#reset-setup-dialog").close();
+    this.q("#confirm-reset-setup").onclick = () => this.resetSetup();
+    this.q("#open-restore-setup").onclick = () => this.confirmRestoreSetup();
+    this.q("#cancel-restore-setup").onclick = () => this.q("#restore-setup-dialog").close();
+    this.q("#confirm-restore-setup").onclick = () => this.restoreSetup();
+    this.q("#equipment-jailbreak").onchange = () => this.validateEquipment();
+    this.q("#equipment-controller").onchange = () => this.validateEquipment();
+    this.q("#save-equipment").onclick = () => this.saveEquipment();
+    this.q("#close-jailbreak-ready").onclick = () => this.q("#jailbreak-ready-dialog").close();
+    this.q("#confirm-jailbreak-ready").onclick = () => this.confirmJailbreakReady();
+    this.q("#finish-ava-pairing").onclick = () => this.finishAvaPairing();
+    this.q("#prepare-user").onclick = () => this.prepareSetupUser();
+    this.q("#rp-profile").oninput = () => this.validateRemotePlay();
+    this.q("#rp-account").oninput = () => this.validateRemotePlay();
+    this.q("#rp-pin").oninput = () => this.validateRemotePlay();
+    this.q("#rp-generate-pin").onclick = () => this.generateSetupPin();
+    this.q("#rp-code").onclick = () => this.showSetupPasscode();
+    this.q("#pair-remote-play").onclick = () => this.pairRemotePlay();
+    this.q("#continue-remote-play").onclick = () => this.showSetupStep(this.equipmentStored?.has_jailbreak?"application":"library");
+    this.q("#remove-remote-play").onclick = () => this.confirmRemoveRemotePlay();
+    this.q("#cancel-remove-rp").onclick = () => this.q("#remove-rp-dialog").close();
+    this.q("#confirm-remove-rp").onclick = () => this.removeRemotePlay();
+    this.q("#controller-profile").onchange = () => this.renderControllerProfiles();
+    this.q("#open-remove-controller").onclick = () => this.confirmRemoveController();
+    this.q("#cancel-remove-controller").onclick = () => this.q("#remove-controller-dialog").close();
+    this.q("#confirm-remove-controller").onclick = () => this.removeController();
+    this.q("#save-title").onclick = () => this.saveTitle();
+    this.q("#retry-library-scan").onclick = () => this.startLibraryScan(true);
+    this.q("#save-switch").onclick = () => this.saveSwitch();
+    this.q("#setup-start").onclick = async () => {
+      const result=this.q("#setup-power-result");
+      result.textContent="Solicitando encendido…";
+      const verified=await this.startConsole();
+      result.textContent=verified===true?"La consola respondió como encendida.":
+        verified==="already_on"?"La consola ya estaba encendida. Apágala antes de probar el encendido.":
+        verified===null?"Solicitud enviada. Comprueba el estado de la consola.":
+        "No se pudo verificar el encendido. Comprueba la consola antes de repetir.";
+    };
     for(const id of ["setup-user","setup-title","setup-switch"]){
       this.q("#"+id).onchange = () => {
         const uid=this.q("#setup-user").value;
         this.setupChoice={uid:uid?Number(uid):null,
           title_id:this.q("#setup-title").value||null,
           switch_entity_id:this.q("#setup-switch").value};
+        if(id==="setup-user")this.q("#prepare-user-status").textContent="";
+        if(id==="setup-switch")this.q("#save-switch-status").textContent="";
         this.q("#setup-notice").textContent="";
         this.validateSetup();
       };
@@ -224,6 +309,199 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.q("#recent").classList.toggle("selected",this.recent);
       this.grid();
     };
+  }
+  renderEquipment(){
+    const saved=this.equipmentStored||{};
+    this.q("#equipment-jailbreak").value=typeof saved.has_jailbreak==="boolean"?(saved.has_jailbreak?"yes":"no"):"";
+    this.q("#equipment-controller").value=saved.controller_type||"";
+    this.q("#rp-manual-fields").hidden=saved.has_jailbreak!==false;
+    this.q("#rp-generate-pin").hidden=saved.has_jailbreak===false;
+    this.validateRemotePlay();
+    this.validateEquipment();
+    this.renderSetupSteps();
+  }
+  setupSteps(){
+    const steps=[["equipment","Equipamiento"]];
+    if(this.equipmentStored?.has_jailbreak!==false)steps.push(["profile","Perfil"]);
+    steps.push(["rp","Uso a distancia"]);
+    if(this.equipmentStored?.has_jailbreak!==false)steps.push(["application","Aplicación"]);
+    else steps.push(["library","Biblioteca"]);
+    steps.push(["switch","Enchufe"],["summary","Estado"]);
+    return steps;
+  }
+  remotePlayComplete(){
+    return this.remotePlayReady===true&&
+      (this.equipmentStored?.has_jailbreak!==true||
+        this.remotePlayProfile==="user_"+this.setupStored?.uid);
+  }
+  profileComplete(){
+    return (this.setupUsers||[]).some(user=>user.uid===this.setupStored?.uid&&
+      Number.isInteger(user.slot)&&user.activated===true&&!!user.account_id_b64);
+  }
+  applicationComplete(){
+    return this.setupCatalogComplete===true&&
+      (this.setupTitles||[]).some(title=>title.title_id===this.setupStored?.title_id);
+  }
+  switchComplete(){
+    const saved=this.setupStored;
+    return saved?.switch_configured===true&&(!saved.switch_entity_id||
+      ["on","off"].includes(this.ha?.states[saved.switch_entity_id]?.state));
+  }
+  suggestedSetupStep(){
+    if(typeof this.equipmentStored?.has_jailbreak!=="boolean"||
+      this.equipmentStored.has_jailbreak&&this.jailbreakReady===false)return "equipment";
+    if(this.equipmentStored.has_jailbreak&&!this.profileComplete())return "profile";
+    if(!this.remotePlayComplete())return "rp";
+    if(this.equipmentStored.has_jailbreak&&!this.applicationComplete())return "application";
+    if(!this.equipmentStored.has_jailbreak&&this.libraryScanComplete!==true)return "library";
+    if(!this.switchComplete())return "switch";
+    return "summary";
+  }
+  renderSetupSteps(){
+    const steps=this.setupSteps(),available=this.suggestedSetupStep();
+    const limit=steps.findIndex(([name])=>name===available);
+    if(!steps.some(([name])=>name===this.setupStep)||
+      steps.findIndex(([name])=>name===this.setupStep)>limit)this.setupStep=available;
+    const current=this.setupStep||available;
+    const nav=this.q("#setup-stages");
+    nav.replaceChildren(...steps.map(([name,label],index)=>{
+      const button=this.node("button",(index+1)+". "+label);
+      button.type="button";
+      button.disabled=index>limit;
+      if(name===current)button.setAttribute("aria-current","step");
+      button.onclick=()=>this.showSetupStep(name);
+      return button;
+    }));
+    const cards={equipment:"#equipment-card",profile:"#profile-card",rp:"#remote-play-card",
+      application:"#application-card",library:"#library-card",switch:"#switch-card",summary:"#setup-summary"};
+    for(const [name,selector] of Object.entries(cards))this.q(selector).hidden=name!==current;
+    this.renderSummaryPowerTest();
+    if(current==="switch")this.renderSetupSwitches();
+    if(current==="application"&&!this.catalogLoaded&&!this.catalogLoading)
+      void this.loadCatalog();
+    if(current==="library"&&this.remotePlayComplete()&&this.libraryScanComplete!==true&&
+      !this.libraryScanAttempted&&this.libraryScanState!=="running")
+      void this.startLibraryScan();
+    if(current==="library")this.renderLibraryScan();
+  }
+  showSetupStep(step){
+    const steps=this.setupSteps(),limit=steps.findIndex(([name])=>name===this.suggestedSetupStep());
+    const index=steps.findIndex(([name])=>name===step);
+    if(index<0||index>limit)return;
+    this.setupStep=step;
+    this.renderSetupSteps();
+    const focus={equipment:"#equipment-jailbreak",profile:"#setup-user",rp:"#rp-pin",
+      application:"#setup-title",library:"#library-scan-progress",switch:"#setup-switch",summary:"#setup-summary h3"};
+    const target=this.q(focus[step]);
+    if(step==="summary"||step==="library")target.tabIndex=-1;
+    target.focus();
+  }
+  validateEquipment(){
+    const mode=this.q("#equipment-jailbreak").value;
+    const controller=this.q("#equipment-controller").value;
+    this.q("#save-equipment").disabled=this.equipmentSaving||!this.ha?.user?.is_admin||
+      !["yes","no"].includes(mode)||!["dualsense","dualshock4","existing","none"].includes(controller);
+  }
+  async saveEquipment(){
+    this.validateEquipment();
+    const button=this.q("#save-equipment");
+    if(button.disabled)return;
+    const has_jailbreak=this.q("#equipment-jailbreak").value==="yes";
+    const controller_type=this.q("#equipment-controller").value;
+    this.equipmentSaving=true;button.classList.add("loading");this.validateEquipment();
+    this.q("#equipment-notice").textContent="Guardando equipamiento…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","save_equipment",
+        {entry_id:this.cfg.entry,has_jailbreak,controller_type},undefined,true,true);
+      const saved=this.serviceResult(answer);
+      if(saved?.has_jailbreak!==has_jailbreak||saved?.controller_type!==controller_type)
+        throw new Error("La elección guardada no coincide");
+      this.equipmentStored={has_jailbreak,controller_type};
+      this.libraryScanComplete=false;this.libraryScanAttempted=false;
+      this.libraryScanState="idle";this.libraryScanProgress=null;
+      this.q("#rp-manual-fields").hidden=has_jailbreak;
+      this.q("#rp-generate-pin").hidden=!has_jailbreak;
+      this.jailbreakReady=!has_jailbreak;
+      this.q("#equipment-notice").textContent="Equipamiento guardado.";
+      this.validateSetup();
+      this.renderSetupSteps();
+      if(has_jailbreak){
+        this.q("#jailbreak-ready-status").textContent="";
+        this.q("#ava-pairing").hidden=true;
+        this.q("#ava-pairing-code").value="";
+        this.q("#confirm-jailbreak-ready").hidden=false;
+        this.q("#jailbreak-ready-dialog").showModal();
+      }else this.showSetupStep("rp");
+    }catch{
+      this.q("#equipment-notice").textContent="No se pudo guardar el equipamiento. Vuelve a intentarlo.";
+    }finally{this.equipmentSaving=false;button.classList.remove("loading");this.validateEquipment();}
+  }
+  async confirmJailbreakReady(){
+    const button=this.q("#confirm-jailbreak-ready"),status=this.q("#jailbreak-ready-status");
+    if(button.disabled)return;
+    button.disabled=true;button.classList.add("loading");
+    status.textContent="Comprobando PS5Upload…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","check_direct",
+        {entry_id:this.cfg.entry},undefined,true,true);
+      const result=this.serviceResult(answer);
+      if(result?.needs_pairing||result?.reachable!==true){
+        status.textContent="Comprobando el ayudante; si falta, enviando PS5Upload a la consola…";
+        const started=await this.ha.callService("ps5_connect","start_ps5upload",
+          {entry_id:this.cfg.entry,confirmed:true},undefined,true,true);
+        if(this.serviceResult(started)?.listening!==true)
+          throw new Error("PS5Upload no empezó a responder");
+      }
+      if(result?.needs_pairing){
+        status.textContent="Iniciando el emparejamiento con PS5Upload…";
+        const begin=await this.ha.callService("ps5_connect","begin_ava_pairing",
+          {entry_id:this.cfg.entry},undefined,true,true);
+        const pairing=this.serviceResult(begin);
+        if(pairing?.paired===true){await this.markAvaReady();return;}
+        if(pairing?.code_required!==true)throw new Error("No se abrió el emparejamiento");
+        this.q("#ava-pairing").hidden=false;
+        button.hidden=true;
+        status.textContent="Introduce el código de seis dígitos antes de que expire la sesión.";
+        this.q("#ava-pairing-code").focus();
+        return;
+      }
+      if(result?.reachable!==true){
+        const retry=await this.ha.callService("ps5_connect","check_direct",
+          {entry_id:this.cfg.entry},undefined,true,true);
+        if(this.serviceResult(retry)?.reachable!==true)
+          throw new Error("La conexión AVA1 no quedó verificada");
+      }
+      await this.markAvaReady();
+    }catch{
+      status.textContent="No se pudo iniciar o verificar PS5Upload. Comprueba el cargador ELF, la red y vuelve a intentarlo.";
+    }finally{button.disabled=false;button.classList.remove("loading");}
+  }
+  async finishAvaPairing(){
+    const code=this.q("#ava-pairing-code").value.trim();
+    const button=this.q("#finish-ava-pairing"),status=this.q("#jailbreak-ready-status");
+    if(button.disabled)return;
+    if(!/^[0-9]{6}$/.test(code)){
+      status.textContent="Introduce exactamente seis dígitos visibles.";return;
+    }
+    button.disabled=true;button.classList.add("loading");
+    status.textContent="Verificando el emparejamiento…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","finish_ava_pairing",
+        {entry_id:this.cfg.entry,code},undefined,true,true);
+      if(this.serviceResult(answer)?.paired!==true)throw new Error("Emparejamiento sin verificar");
+      await this.markAvaReady();
+    }catch{
+      status.textContent="No se pudo emparejar. Abre una nueva ventana de emparejamiento y vuelve a intentarlo.";
+      this.q("#ava-pairing").hidden=true;
+      this.q("#confirm-jailbreak-ready").hidden=false;
+    }finally{button.disabled=false;button.classList.remove("loading");}
+  }
+  async markAvaReady(){
+    this.jailbreakReady=true;
+    this.q("#jailbreak-ready-dialog").close();
+    this.q("#equipment-notice").textContent="Consola liberada y PS5Upload disponible. Selecciona el perfil.";
+    await this.loadSetup(true);
+    this.showSetupStep("profile");
   }
   showView(view){
     if(view==="setup"&&!this.ha?.user?.is_admin)return;
@@ -239,7 +517,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(this.setupActive){
       this.renderSetupSwitches();
       if(!this.setupLoaded&&!this.setupLoading)void this.loadSetup();
-    }
+    }else void this.loadPanelPowerStatus(true);
   }
   setupOption(value,label,disabled=false){
     const option=this.node("option",label);option.value=String(value);option.disabled=disabled;
@@ -249,26 +527,32 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     const rows=Object.values(this.ha?.states||{}).filter(item=>item.entity_id?.startsWith("switch."))
       .sort((a,b)=>(a.attributes?.friendly_name||a.entity_id).localeCompare(
         b.attributes?.friendly_name||b.entity_id,"es"));
-    const signature=JSON.stringify(rows.map(item=>[item.entity_id,item.attributes?.friendly_name]));
+    const signature=JSON.stringify(rows.map(item=>[item.entity_id,item.attributes?.friendly_name,item.state]));
     if(!force&&signature===this.setupSwitchSignature)return;
     this.setupSwitchSignature=signature;
     const select=this.q("#setup-switch"),chosen=this.setupChoice?.switch_entity_id||"";
     select.replaceChildren(this.setupOption("","Sin enchufe"));
-    for(const item of rows)select.append(this.setupOption(item.entity_id,
-      (item.attributes?.friendly_name||item.entity_id)+" · "+item.entity_id));
+    for(const item of rows){
+      const available=["on","off"].includes(item.state);
+      select.append(this.setupOption(item.entity_id,
+        (item.attributes?.friendly_name||item.entity_id)+" · "+item.entity_id+
+        (available?"":" · Sin conexión"),!available));
+    }
     if(chosen&&!rows.some(item=>item.entity_id===chosen))
       select.append(this.setupOption(chosen,"Ya no disponible · "+chosen,true));
     select.value=chosen;
-    this.q("#setup-switch-count").textContent=rows.length+" interruptor"+(rows.length===1?" disponible.":"es disponibles.");
+    this.setupSwitchCount=rows.filter(item=>["on","off"].includes(item.state)).length;
+    this.q("#setup-switch-count").textContent=this.setupSwitchCount+" interruptor"+
+      (this.setupSwitchCount===1?" disponible.":"es disponibles.");
     this.validateSetup();
   }
   renderSetup(){
     const userSelect=this.q("#setup-user"),selectedUid=this.setupChoice?.uid;
     userSelect.replaceChildren(this.setupOption("","Elige un perfil"));
     for(const user of this.setupUsers||[]){
-      const ready=Number.isInteger(user.slot)&&user.activated&&!!user.account_id_b64;
-      const label=(user.name||user.uid_hex||"Usuario "+user.uid)+(ready?"":" · no disponible");
-      userSelect.append(this.setupOption(user.uid,label,!ready));
+      const identifiable=Number.isInteger(user.slot)&&
+        (user.activated?!!user.account_id_b64:!user.account_id_hex);
+      userSelect.append(this.setupOption(user.uid,user.name||user.uid_hex||"Usuario "+user.uid,!identifiable));
     }
     if(selectedUid!=null&&!(this.setupUsers||[]).some(user=>user.uid===selectedUid))
       userSelect.append(this.setupOption(selectedUid,"Perfil guardado ya no disponible",true));
@@ -284,72 +568,629 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.validateSetup();
   }
   validateSetup(){
-    const button=this.q("#save-setup"),message=this.q("#setup-validation"),choice=this.setupChoice||{};
-    const user=(this.setupUsers||[]).find(item=>item.uid===choice.uid);
-    const validUser=!!user&&Number.isInteger(user.slot)&&user.activated&&!!user.account_id_b64;
+    const message=this.q("#setup-validation"),choice=this.setupChoice||{};
+    const jailbreak=this.equipmentStored?.has_jailbreak===true;
+    this.q("#setup-user").disabled=!!this.setupPreparing;
+    this.q("#setup-title").disabled=!!this.setupTitleSaving;
+    this.q("#setup-switch").disabled=!!this.setupSwitchSaving;
+    const matches=(this.setupUsers||[]).filter(item=>item.uid===choice.uid),user=matches[0];
+    const validUser=matches.length===1&&Number.isInteger(user.slot)&&user.activated&&!!user.account_id_b64;
+    const prepare=this.q("#prepare-user");
+    prepare.disabled=typeof this.equipmentStored?.has_jailbreak!=="boolean"||
+      this.jailbreakReady===false||!this.setupLoaded||!this.online||!this.ha?.user?.is_admin||matches.length!==1||this.setupLoading||this.setupPreparing||
+      !(Number.isInteger(user.slot)&&(user.activated?!!user.account_id_b64:!user.account_id_hex));
+    prepare.classList.toggle("loading",!!this.setupPreparing);
     const validTitle=(this.setupTitles||[]).filter(item=>item.title_id===choice.title_id).length===1;
-    const validSwitch=!choice.switch_entity_id||!!this.ha?.states[choice.switch_entity_id]&&choice.switch_entity_id.startsWith("switch.");
-    const ready=!!this.setupLoaded&&!!this.online&&this.setupCatalogComplete===true&&!!this.ha?.user?.is_admin&&validUser&&validTitle&&validSwitch;
-    button.disabled=!ready||!!this.setupLoading||!!this.setupSaving;
-    button.classList.toggle("loading",!!this.setupSaving);
-    message.textContent=!this.setupLoaded?"Carga los datos para continuar.":!this.online?"La consola no responde.":
-      !this.setupCatalogComplete?"El catálogo de títulos está incompleto. Pulsa Actualizar datos cuando termine de cargar.":
-      !validUser?"Elige un perfil activo con cuenta identificable.":!validTitle?"Elige una aplicación del catálogo.":
-      !validSwitch?"El enchufe guardado ya no está disponible.":"Listo para guardar.";
-    return ready;
+    const titleButton=this.q("#save-title");
+    titleButton.disabled=!jailbreak||this.jailbreakReady===false||!this.setupLoaded||!this.online||
+      !this.ha?.user?.is_admin||this.setupCatalogComplete!==true||!validUser||
+      this.setupStored?.uid!==choice.uid||!validTitle||!!this.setupLoading||
+      !!this.catalogLoading||!!this.setupTitleSaving;
+    titleButton.classList.toggle("loading",!!this.setupTitleSaving);
+    const validSwitch=!choice.switch_entity_id||choice.switch_entity_id.startsWith("switch.")&&
+      ["on","off"].includes(this.ha?.states[choice.switch_entity_id]?.state);
+    const switchButton=this.q("#save-switch");
+    switchButton.disabled=typeof this.equipmentStored?.has_jailbreak!=="boolean"||
+      !this.ha?.user?.is_admin||!validSwitch||!!this.setupSwitchSaving;
+    switchButton.classList.toggle("loading",!!this.setupSwitchSaving);
+    message.textContent=typeof this.equipmentStored?.has_jailbreak!=="boolean"?"Guarda el equipamiento para continuar.":
+      !jailbreak?(!this.remotePlayComplete()?"Registra Uso a distancia para continuar.":
+        !validSwitch?"El enchufe guardado ya no está disponible.":
+        !this.setupStored?.switch_configured?"Guarda la elección del enchufe para continuar.":
+        "Uso a distancia y enchufe guardados. Falta verificar el mando y probar el encendido."):
+      this.jailbreakReady===false?"Confirma que la consola está liberada y PS5Upload responde.":
+      !this.setupLoaded?"Carga los datos para continuar.":!this.online?"La consola no responde.":
+      !validUser||this.setupStored?.uid!==choice.uid?(user?"Pulsa Continuar con este perfil para verificarlo.":"Elige un perfil de la consola."):
+      !this.remotePlayComplete()?"Registra Uso a distancia para continuar.":
+      this.catalogLoading?"Leyendo aplicaciones instaladas…":
+      !this.setupCatalogComplete?"El catálogo de títulos está incompleto. Pulsa Actualizar datos para reintentar.":
+      !validTitle?"Elige una aplicación del catálogo.":
+      this.setupStored?.title_id!==choice.title_id?"Pulsa Continuar con esta aplicación para guardarla.":
+      !validSwitch?"El enchufe guardado ya no está disponible.":
+      !this.setupStored?.switch_configured?"Indica si usarás un enchufe y pulsa Guardar elección de enchufe.":
+      "Perfil, Uso a distancia, aplicación y enchufe guardados. Falta verificar el mando y probar el encendido.";
+    this.renderSetupDiagnostics();
+    this.validateRemotePlay();
+    return validUser&&validTitle&&validSwitch;
+  }
+  async saveSwitch(){
+    this.validateSetup();
+    if(this.q("#save-switch").disabled)return;
+    const switch_entity_id=this.q("#setup-switch").value;
+    this.setupSwitchSaving=true;this.validateSetup();
+    this.q("#save-switch-status").textContent="Guardando enchufe…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","save_switch",
+        {entry_id:this.cfg.entry,switch_entity_id},undefined,true,true);
+      if(this.serviceResult(answer)?.switch_entity_id!==switch_entity_id)
+        throw new Error("La elección guardada no coincide");
+      this.setupStored={...(this.setupStored||{}),switch_entity_id,switch_configured:true};
+      this.setupChoice={...(this.setupChoice||{}),switch_entity_id};
+      this.q("#save-switch-status").textContent="Enchufe guardado.";
+      if(this.suggestedSetupStep()==="summary")this.showSetupStep("summary");
+    }catch{
+      this.q("#save-switch-status").textContent="No se pudo guardar el enchufe. Comprueba que sigue disponible.";
+    }finally{this.setupSwitchSaving=false;this.validateSetup();}
+  }
+  async prepareSetupUser(){
+    this.validateSetup();
+    if(this.q("#prepare-user").disabled)return;
+    const uid=this.setupChoice.uid;
+    this.setupPreparing=true;this.validateSetup();
+    this.q("#prepare-user-status").textContent="Comprobando el perfil…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","prepare_user",
+        {entry_id:this.cfg.entry,uid},undefined,true,true);
+      const user=this.serviceResult(answer)?.user;
+      if(user?.uid!==uid||!user.activated||!user.account_id_b64)
+        throw new Error("El perfil no quedó verificado");
+      this.setupUsers=this.setupUsers.map(item=>item.uid===uid?user:item);
+      this.setupStored={...(this.setupStored||{}),uid};
+      this.q("#prepare-user-status").textContent="Perfil verificado. Registra Uso a distancia.";
+      this.renderSetup();
+      if(this.setupChoice?.uid===uid)this.showSetupStep("rp");
+    }catch{
+      this.q("#prepare-user-status").textContent="No se pudo validar este perfil. Actualiza los datos y comprueba su estado en la consola.";
+    }finally{this.setupPreparing=false;this.validateSetup();}
+  }
+  validateRemotePlay(){
+    const route=this.equipmentStored?.has_jailbreak;
+    const uid=this.setupChoice?.uid;
+    const user=(this.setupUsers||[]).find(item=>item.uid===uid);
+    const verified=route===true&&this.setupStored?.uid===uid&&
+      Number.isInteger(user?.slot)&&user?.activated===true&&!!user?.account_id_b64;
+    const profile=this.q("#rp-profile").value.trim();
+    const account=this.q("#rp-account").value.trim();
+    let validAccount=false;
+    try{validAccount=/^[A-Za-z0-9+/]{11}=$/.test(account)&&atob(account).length===8;}catch{}
+    const manual=route===false&&/^[A-Za-z0-9._-]{1,32}$/.test(profile)&&validAccount;
+    const target=route===true?"user_"+uid:profile;
+    const current=this.remotePlayReady===true&&this.remotePlayProfile===target;
+    this.q("#pair-remote-play").hidden=current;
+    this.q("#continue-remote-play").hidden=!current;
+    this.q("#pair-remote-play").disabled=!this.ha?.user?.is_admin||
+      this.remotePlayAvailable!==true||(!verified&&!manual)||
+      !/^[0-9]{8}$/.test(this.q("#rp-pin").value.trim())||current||!!this.rpPairing;
+    this.q("#pair-remote-play").classList.toggle("loading",!!this.rpPairing);
+    this.q("#rp-existing-wrap").hidden=!(this.remotePlayProfiles||[]).length;
+    this.q("#rp-generate-pin").disabled=route!==true||!verified||!this.online||
+      this.remotePlayAvailable!==true||!!this.rpGenerating;
+    this.q("#rp-generate-pin").classList.toggle("loading",!!this.rpGenerating);
+    this.q("#rp-help").textContent=route===false?
+      "Introduce un nombre local, el ID de cuenta en base64 y el PIN que muestra la consola. Todos los campos son visibles.":
+      route===true?"Elige y verifica un perfil; el ID de cuenta se obtiene de PS5Upload. Introduce el PIN de ocho dígitos.":
+      "Guarda el equipamiento para configurar Uso a distancia.";
+    if(current)this.q("#rp-status").textContent="Uso a distancia emparejado con "+target+".";
+  }
+  renderRemotePlayProfiles(){
+    const select=this.q("#rp-existing"),previous=select.value;
+    const profiles=this.remotePlayProfiles||[];
+    select.replaceChildren(...profiles.map(name=>this.setupOption(name,name)));
+    select.value=profiles.includes(this.remotePlayProfile)?this.remotePlayProfile:
+      profiles.includes(previous)?previous:profiles[0]||"";
+    this.q("#rp-existing-wrap").hidden=!profiles.length;
+  }
+  renderSetupPasscode(){
+    const display=this.q("#rp-code-display");display.replaceChildren();
+    const map={"1":["←","Izquierda"],"2":["↑","Arriba"],"3":["→","Derecha"],
+      "4":["↓","Abajo"],"5":["R1","R1"],"6":["R2","R2"],
+      "7":["L1","L1"],"8":["L2","L2"],"9":["△","Triángulo"],"0":["□","Cuadrado"]};
+    if(!this.rpPasscode){display.append(this.node("small","Sin código de acceso"));return;}
+    for(const digit of this.rpPasscode){
+      const item=this.node("span","");item.setAttribute("aria-label",map[digit][1]+" ("+digit+")");
+      item.append(this.node("strong",map[digit][0]),this.node("small",digit));display.append(item);
+    }
+  }
+  async showSetupPasscode(){
+    const dialog=this.q("#pad-dialog");
+    dialog.replaceChildren(this.node("p","Cargando mando…","muted"));
+    if(!dialog.open)dialog.showModal();
+    try{
+      await import("/ps5-connect-static/dualsense-pad.mjs?v=0.1.1");
+      if(!dialog.open)return;
+      const note=this.node("p","Toca los cuatro botones del código. Se guardan al pulsar el botón azul; no se envían a la consola.","pad-explainer");
+      const pad=document.createElement("ps5-connect-pad");pad.mode="code";
+      pad.value=this.rpPasscode||"";
+      pad.addEventListener("ps5-pad-close",()=>dialog.close());
+      const actions=this.node("div","","actions");
+      actions.append(this.button("Cancelar",()=>dialog.close()),
+        this.button("Guardar código de acceso",()=>{
+          if(pad.value&&pad.value.length!==4){note.textContent="Elige cuatro botones o borra el código.";return;}
+          this.rpPasscode=pad.value;
+          this.renderSetupPasscode();dialog.close();
+        },"primary"));
+      dialog.replaceChildren(note,pad,actions);
+    }catch{
+      dialog.replaceChildren(this.node("p","No se pudo cargar el mando visual.","muted"),
+        this.button("Cerrar",()=>dialog.close()));
+    }
+  }
+  async generateSetupPin(){
+    this.validateRemotePlay();
+    const button=this.q("#rp-generate-pin"),status=this.q("#rp-status");
+    if(button.disabled)return;
+    this.rpGenerating=true;this.validateRemotePlay();
+    status.textContent="Solicitando PIN a la consola…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","generate_pin",
+        {entry_id:this.cfg.entry},undefined,true,true);
+      let result=this.serviceResult(answer);
+      for(let attempt=0;attempt<10&&!/^[0-9]{8}$/.test(result?.pin||"");attempt++){
+        if(["failed","timeout"].includes(result?.state))
+          throw new Error("La consola rechazó o expiró el PIN");
+        status.textContent="Esperando el PIN de la consola…";
+        await new Promise(resolve=>setTimeout(resolve,1500));
+        const poll=await this.ha.callService("ps5_connect","pin_status",
+          {entry_id:this.cfg.entry},undefined,true,true);
+        result=this.serviceResult(poll);
+      }
+      if(!/^[0-9]{8}$/.test(result?.pin||""))throw new Error("PIN no disponible");
+      this.q("#rp-pin").value=result.pin;
+      status.textContent="PIN recibido. Comprueba el código de acceso y empareja Uso a distancia.";
+    }catch{status.textContent="No se pudo recibir el PIN automáticamente. Puedes introducir el que muestra la consola.";}
+    finally{this.rpGenerating=false;this.validateRemotePlay();}
+  }
+  async pairRemotePlay(){
+    this.validateRemotePlay();
+    const button=this.q("#pair-remote-play"),status=this.q("#rp-status");
+    if(button.disabled)return;
+    const manual=this.equipmentStored?.has_jailbreak===false;
+    const data={entry_id:this.cfg.entry,pin:this.q("#rp-pin").value.trim(),
+      passcode:this.rpPasscode||""};
+    if(manual){data.profile=this.q("#rp-profile").value.trim();
+      data.account_id_b64=this.q("#rp-account").value.trim();}
+    this.rpPairing=true;this.validateRemotePlay();
+    status.textContent="Registrando y verificando Uso a distancia…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","pair_remote_play",
+        data,undefined,true,true);
+      const result=this.serviceResult(answer);
+      if(result?.paired!==true||!result.profile)throw new Error("Registro no verificado");
+      this.remotePlayProfile=result.profile;this.remotePlayReady=true;
+      if(manual){this.libraryScanComplete=false;this.libraryScanAttempted=false;
+        this.libraryScanState="idle";this.libraryScanProgress=null;}
+      this.remotePlayProfiles=[...new Set([...(this.remotePlayProfiles||[]),result.profile])];
+      this.renderRemotePlayProfiles();
+      status.textContent="Uso a distancia emparejado con "+result.profile+".";
+      this.showSetupStep(manual?"library":"application");
+    }catch{status.textContent="No se pudo verificar Uso a distancia. Revisa el PIN, el perfil y la app local.";}
+    finally{this.rpPairing=false;this.validateRemotePlay();this.renderSetupDiagnostics();}
+  }
+  confirmRemoveRemotePlay(){
+    const profile=this.q("#rp-existing").value;
+    if(!this.ha?.user?.is_admin||!(this.remotePlayProfiles||[]).includes(profile))return;
+    this.rpRemoveTarget=profile;
+    this.q("#remove-rp-description").textContent=
+      "Se quitará el emparejamiento local de «"+profile+"».";
+    this.q("#remove-rp-status").textContent="";
+    this.q("#remove-rp-dialog").showModal();
+  }
+  renderControllerProfiles(){
+    const select=this.q("#controller-profile"),previous=select.value;
+    const rows=this.controllerProfiles||[];
+    select.replaceChildren();
+    const empty=document.createElement("option");empty.value="";
+    empty.textContent=rows.length?"Elige una identidad":
+      this.controllerProfilesAvailable?"Sin identidades guardadas":"App local no disponible";
+    select.append(empty);
+    for(const row of rows){
+      const option=document.createElement("option");option.value=row.name;
+      option.textContent=row.name+" · "+(row.type==="dualsense"?"DualSense":"DualShock 4")+
+        (row.has_record?" · registro presente":" · registro pendiente");
+      select.append(option);
+    }
+    select.value=rows.some(row=>row.name===previous)?previous:"";
+    this.q("#open-remove-controller").disabled=!select.value||!this.controllerProfilesAvailable;
+  }
+  confirmRemoveController(){
+    const name=this.q("#controller-profile").value;
+    if(!this.ha?.user?.is_admin||!(this.controllerProfiles||[]).some(row=>row.name===name))return;
+    this.controllerRemoveTarget=name;
+    this.q("#remove-controller-description").textContent="Se quitará la identidad local «"+name+"».";
+    this.q("#remove-controller-status").textContent="";
+    this.q("#remove-controller-dialog").showModal();
+  }
+  async removeController(){
+    const name=this.controllerRemoveTarget,button=this.q("#confirm-remove-controller");
+    const status=this.q("#remove-controller-status");
+    if(!this.ha?.user?.is_admin||!(this.controllerProfiles||[]).some(row=>row.name===name)||button.disabled)return;
+    button.disabled=true;button.classList.add("loading");
+    this.q("#cancel-remove-controller").disabled=true;
+    status.textContent="Archivando y verificando la identidad…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","archive_controller",
+        {entry_id:this.cfg.entry,name,confirmed:true},undefined,true,true);
+      const result=this.serviceResult(answer);
+      if(result?.removed!==true||result.name!==name||typeof result.backup_id!=="string")
+        throw new Error("La copia no quedó verificada");
+      this.controllerProfiles=this.controllerProfiles.filter(row=>row.name!==name);
+      this.renderControllerProfiles();this.renderSetupDiagnostics();
+      this.q("#remove-controller-dialog").close();
+      this.q("#controller-profile-status").textContent="Identidad quitada. Archivo privado: "+result.backup_id;
+    }catch{status.textContent="No se pudo comprobar el archivo. Actualiza los datos antes de reintentar.";}
+    finally{button.disabled=false;button.classList.remove("loading");
+      this.q("#cancel-remove-controller").disabled=false;}
+  }
+  async removeRemotePlay(){
+    const profile=this.rpRemoveTarget;
+    const button=this.q("#confirm-remove-rp"),status=this.q("#remove-rp-status");
+    if(!this.ha?.user?.is_admin||!(this.remotePlayProfiles||[]).includes(profile)||button.disabled)return;
+    button.disabled=true;button.classList.add("loading");
+    this.q("#cancel-remove-rp").disabled=true;
+    status.textContent="Guardando y comprobando la copia…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","remove_remote_play",
+        {entry_id:this.cfg.entry,profile,confirmed:true},undefined,true,true);
+      const result=this.serviceResult(answer);
+      if(result?.removed!==true||result.profile!==profile||typeof result.backup_id!=="string")
+        throw new Error("El borrado no quedó verificado");
+      this.remotePlayProfiles=this.remotePlayProfiles.filter(name=>name!==profile);
+      if(this.remotePlayProfile===profile){this.remotePlayReady=false;this.remotePlayProfile="";}
+      this.renderRemotePlayProfiles();
+      this.q("#remove-rp-dialog").close();
+      this.q("#rp-status").textContent="Emparejamiento quitado. Copia privada: "+result.backup_id+
+        ". Ya puedes registrar otro perfil.";
+      this.validateRemotePlay();this.renderSetupDiagnostics();this.renderSetupSteps();
+    }catch{status.textContent="No se pudo comprobar la copia y quitar el perfil. Revisa el estado antes de reintentar.";}
+    finally{button.disabled=false;button.classList.remove("loading");
+      this.q("#cancel-remove-rp").disabled=false;}
+  }
+  renderSetupDiagnostics(){
+    const noJailbreak=this.equipmentStored?.has_jailbreak===false;
+    this.q("#diag-connection").textContent=this.online?"En línea":"Sin conexión";
+    const versions=this.ha?.states[this.cfg?.library]?.attributes||{};
+    this.q("#diag-version").textContent=noJailbreak?"No aplica":
+      !versions.console_version?"Pendiente":versions.update_available===true?
+      versions.console_version+" · disponible "+versions.latest_version:
+      versions.console_version+(versions.latest_version?" · al día":" · sin consultar");
+    this.q("#diag-host").textContent=this.hostConnection==="ready"?"Vinculada":
+      this.hostConnection==="different_console"?"Otra consola":"Sin conexión";
+    const hostReady=this.hostConnection==="ready";
+    this.q("#open-reset-setup").disabled=!hostReady;
+    this.q("#open-restore-setup").disabled=!hostReady;
+    this.q("#diag-profiles").textContent=noJailbreak?"No aplica":
+      this.setupLoaded?String(this.setupUsers?.length||0):"Pendiente";
+    this.q("#diag-remote-play").textContent=this.remotePlayAvailable!==true?"App local no disponible":
+      this.remotePlayReady?"Emparejado · "+this.remotePlayProfile:"Sin emparejar";
+    this.q("#diag-catalog").textContent=noJailbreak?
+      this.libraryScanComplete?"Escaneo completo":this.libraryScanState==="running"?
+        "Escaneando":this.libraryScanState==="error"?"Escaneo fallido":"Pendiente":
+      this.catalogLoading?"Cargando":this.catalogLoaded?
+      (this.setupTitles?.length||0)+" · "+(this.setupCatalogComplete?"completo":"parcial"):"Pendiente";
+    this.q("#diag-switches").textContent=Number.isInteger(this.setupSwitchCount)?String(this.setupSwitchCount):"Pendiente";
+    const identityCount=(this.controllerProfiles||[]).length;
+    this.q("#diag-bluetooth").textContent=this.bluetoothAvailable?"Disponible":
+      this.controllerProfilesAvailable?(identityCount===1?"1 identidad":
+        identityCount+" identidades")+" · control pendiente":"App local no disponible";
+    this.q("#diag-power").textContent=this.powerTestVerified?"Encendido comprobado":
+      this.powerAvailable?"Disponible":
+      this.restWakeAvailable?"Desde reposo":"Desde apagado pendiente";
+    const saved=this.setupStored, choice=this.setupChoice||{};
+    const count=Number(Number.isInteger(saved?.uid))+Number(!!saved?.title_id)+Number(saved?.switch_configured===true);
+    const changed=count>0&&(saved.uid!==choice.uid||saved.title_id!==choice.title_id||
+      (saved.switch_entity_id||"")!==(choice.switch_entity_id||""));
+    this.q("#diag-selection").textContent=!this.setupLoaded?"Pendiente":
+      noJailbreak?(saved?.switch_configured?"Enchufe guardado":"Enchufe pendiente"):
+      !count?"Sin guardar":changed?"Cambios sin guardar":count+" de 3 guardadas";
   }
   async loadSetup(force=false){
     if(!this.ha?.user?.is_admin||this.setupLoading||(this.setupLoaded&&!force))return;
     this.setupLoading=true;
+    this.setupLoaded=false;
+    this.catalogRequestId=(this.catalogRequestId||0)+1;
+    this.catalogLoading=false;this.catalogLoaded=false;
+    this.setupCatalogComplete=false;this.setupTitles=[];
     this.q("#refresh-setup").disabled=true;
-    this.q("#setup-notice").textContent="Leyendo perfiles y aplicaciones…";
+    this.q("#setup-notice").textContent="Leyendo perfiles…";
     this.validateSetup();
     try{
       const data={entry_id:this.cfg.entry};
-      const [stored,users,games]=await Promise.all(["setup_status","users","list_games"].map(name=>
-        this.ha.callService("ps5_connect",name,data,undefined,true,true)));
-      const selection=this.serviceResult(stored),profileData=this.serviceResult(users),catalog=this.serviceResult(games);
-      if(!Array.isArray(profileData?.users)||!Array.isArray(catalog?.titles))throw new Error("Datos incompletos");
-      this.setupChoice={uid:Number.isInteger(selection?.uid)?selection.uid:null,
+      const stored=await this.ha.callService("ps5_connect","setup_status",data,undefined,true,true);
+      const selection=this.serviceResult(stored);
+      this.hostConnection=selection?.host_connection||"unavailable";
+      this.remotePlayAvailable=selection?.remote_play_available===true;
+      this.restWakeAvailable=selection?.rest_wake_available===true;
+      this.consoleState=selection?.console_state||"unknown";
+      this.bluetoothAvailable=selection?.bluetooth_available===true;
+      this.powerAvailable=selection?.power_available===true;
+      this.remotePlayReady=selection?.remote_play_ready===true;
+      this.remotePlayProfile=selection?.remote_play_profile||"";
+      this.remotePlayProfiles=Array.isArray(selection?.remote_play_profiles)?
+        selection.remote_play_profiles.filter(name=>typeof name==="string"):[];
+      this.controllerProfilesAvailable=selection?.controller_profiles_available===true;
+      this.controllerProfiles=Array.isArray(selection?.controller_profiles)?
+        selection.controller_profiles.filter(row=>row&&typeof row.name==="string"&&
+          ["dualsense","dualshock4"].includes(row.type)):[];
+      this.renderControllerProfiles();
+      this.jailbreakReady=selection?.has_jailbreak===true?selection?.ava_paired===true:true;
+      this.renderRemotePlayProfiles();
+      if(this.remotePlayProfile&&!this.q("#rp-profile").value)
+        this.q("#rp-profile").value=this.remotePlayProfile;
+      if(typeof selection?.has_jailbreak==="boolean"&&typeof selection?.controller_type==="string"){
+        this.equipmentStored={has_jailbreak:selection.has_jailbreak,
+          controller_type:selection.controller_type};
+        this.renderEquipment();
+      }else if(!this.equipmentStored){
+        this.equipmentStored={};this.renderEquipment();
+      }
+      if(selection?.has_jailbreak===false){
+        this.setupStored={uid:null,title_id:null,
+          switch_entity_id:typeof selection.switch_entity_id==="string"?selection.switch_entity_id:"",
+          switch_configured:selection.switch_configured===true};
+        this.setupChoice={...this.setupStored};
+        this.setupUsers=[];
+        this.libraryScanAvailable=selection?.library_scan_available===true;
+        this.libraryScanComplete=false;this.libraryScanAttempted=false;
+        this.libraryScanState="idle";this.libraryScanProgress=null;
+        if(this.remotePlayReady&&this.libraryScanAvailable){
+          try{
+            const [titles,status]=await Promise.all([
+              this.ha.callService("ps5_connect","list_games",data,undefined,true,true),
+              this.ha.callService("ps5_connect","slow_scan_status",data,undefined,true,true)]);
+            const catalog=this.serviceResult(titles),progress=this.serviceResult(status);
+            this.libraryScanComplete=catalog?.incomplete===false;
+            this.libraryScanState=progress?.state||"idle";
+            this.libraryScanProgress=progress;
+            this.libraryScanAttempted=this.libraryScanState==="error";
+            if(this.libraryScanState==="running")void this.pollLibraryScan();
+          }catch{this.libraryScanState="error";this.libraryScanAttempted=true;
+            this.libraryScanProgress={error:"No se pudo leer el escaneo local."};}
+        }
+        this.setupLoaded=true;this.renderSetup();
+        this.setupStep=this.suggestedSetupStep();this.renderSetupSteps();
+        this.q("#setup-notice").textContent=this.remotePlayReady?"":
+          this.remotePlayAvailable?
+            "Introduce los datos del perfil y el PIN para registrar Uso a distancia.":
+            "Inicia la app PS5 Connect para registrar Uso a distancia.";
+        return;
+      }
+      if(selection?.ava_paired===false){
+        this.setupLoaded=false;
+        this.setupStep="equipment";this.renderSetupSteps();
+        this.q("#setup-notice").textContent=
+          "Empareja PS5Upload después de liberar la consola para cargar perfiles y aplicaciones.";
+        return;
+      }
+      const users=await this.ha.callService("ps5_connect","users",data,undefined,true,true);
+      const profileData=this.serviceResult(users);
+      if(!Array.isArray(profileData?.users))throw new Error("Perfiles incompletos");
+      this.setupStored={uid:Number.isInteger(selection?.uid)?selection.uid:null,
         title_id:typeof selection?.title_id==="string"?selection.title_id:null,
-        switch_entity_id:typeof selection?.switch_entity_id==="string"?selection.switch_entity_id:""};
+        switch_entity_id:typeof selection?.switch_entity_id==="string"?selection.switch_entity_id:"",
+        switch_configured:selection?.switch_configured===true};
+      this.setupChoice={...this.setupStored};
       this.setupUsers=profileData.users;
-      this.setupCatalogComplete=catalog.incomplete===false&&catalog.registered_unavailable===false;
-      this.setupTitles=catalog.titles.filter(item=>!item.system&&item.title_id!=="PSUP00001")
-        .sort((a,b)=>(a.title_name||a.title_id).localeCompare(b.title_name||b.title_id,"es"));
       this.setupLoaded=true;
       this.renderSetup();
+      this.setupStep=this.suggestedSetupStep();this.renderSetupSteps();
       this.q("#setup-notice").textContent="";
     }catch{
+      this.hostConnection="unavailable";
       this.setupLoaded=false;this.setupCatalogComplete=false;
-      this.q("#setup-notice").textContent="No se pudieron cargar los datos. Comprueba la conexión y pulsa Actualizar datos.";
+      this.q("#setup-notice").textContent="No se pudo cargar la configuración. Comprueba la conexión y pulsa Actualizar datos.";
     }finally{
       this.setupLoading=false;this.q("#refresh-setup").disabled=false;this.validateSetup();
     }
   }
-  async saveSetup(){
-    if(!this.validateSetup()||this.setupSaving)return;
-    this.setupSaving=true;this.validateSetup();
-    this.q("#setup-notice").textContent="Validando y guardando elecciones…";
-    const choice={...this.setupChoice};
+  renderLibraryScan(){
+    const progress=this.libraryScanProgress||{};
+    const status=this.q("#library-scan-progress"),retry=this.q("#retry-library-scan");
+    const category=progress.category==="media"?"multimedia":"juegos";
+    status.textContent=!this.libraryScanAvailable?"La app local no tiene el escáner de títulos disponible.":
+      this.libraryScanComplete?"Biblioteca revisada. Puedes continuar.":
+      this.libraryScanState==="running"?"Revisando "+category+" · "+
+        (progress.done||0)+(progress.total?" de "+progress.total:"")+" títulos":
+      this.libraryScanState==="error"?(progress.error||"El escaneo no terminó. Reinténtalo."):
+      "Preparando el escaneo de títulos…";
+    retry.disabled=!this.libraryScanAvailable||!this.remotePlayComplete()||
+      this.libraryScanState==="running";
+  }
+  async startLibraryScan(retry=false){
+    if(!this.libraryScanAvailable||!this.remotePlayComplete()||
+      this.libraryScanState==="running"||this.libraryScanAttempted&&!retry)return;
+    this.libraryScanAttempted=true;this.libraryScanState="running";
+    this.libraryScanProgress={category:"game",done:0,total:0};
+    this.renderLibraryScan();this.renderSetupDiagnostics();
+    const languages={es:"spa",en:"eng",de:"deu",fr:"fra",it:"ita",nl:"nld"};
+    const language=languages[(this.ha?.language||"en").split("-")[0]]||"eng";
     try{
-      const answer=await this.ha.callService("ps5_connect","save_setup",
-        {entry_id:this.cfg.entry,uid:choice.uid,title_id:choice.title_id,
-          switch_entity_id:choice.switch_entity_id||""},undefined,true,true);
-      const saved=this.serviceResult(answer);
-      if(saved?.uid!==choice.uid||saved?.title_id!==choice.title_id)throw new Error("Guardado sin verificar");
-      this.setupChoice={uid:saved.uid,title_id:saved.title_id,
-        switch_entity_id:saved.switch_entity_id||""};
-      this.q("#setup-notice").textContent="Elecciones guardadas en Home Assistant.";
+      const response=await this.ha.callService("ps5_connect","start_slow_scan",
+        {entry_id:this.cfg.entry,language},undefined,true,true);
+      if(this.serviceResult(response)?.started!==true)throw new Error("El escaneo no inició");
+      void this.pollLibraryScan();
     }catch{
-      this.q("#setup-notice").textContent="No se guardaron las elecciones. Pulsa Actualizar datos y vuelve a comprobar perfil, aplicación y enchufe.";
-    }finally{this.setupSaving=false;this.validateSetup();}
+      this.libraryScanState="error";
+      this.libraryScanProgress={error:"No se pudo iniciar el escaneo. Comprueba que la consola esté encendida y Uso a distancia esté disponible."};
+      this.renderLibraryScan();this.renderSetupDiagnostics();
+    }
+  }
+  async pollLibraryScan(){
+    if(this.libraryScanPolling)return;
+    this.libraryScanPolling=true;
+    try{
+      for(;;){
+        const response=await this.ha.callService("ps5_connect","slow_scan_status",
+          {entry_id:this.cfg.entry},undefined,true,true);
+        const progress=this.serviceResult(response);
+        if(!["idle","running","complete","error"].includes(progress?.state))
+          throw new Error("Estado de escaneo inválido");
+        this.libraryScanState=progress.state;this.libraryScanProgress=progress;
+        this.renderLibraryScan();this.renderSetupDiagnostics();
+        if(progress.state!=="running")break;
+        await new Promise(resolve=>setTimeout(resolve,2500));
+      }
+      if(this.libraryScanState==="complete"){
+        const response=await this.ha.callService("ps5_connect","list_games",
+          {entry_id:this.cfg.entry},undefined,true,true);
+        const catalog=this.serviceResult(response);
+        if(catalog?.incomplete!==false)throw new Error("Biblioteca incompleta");
+        this.libraryScanComplete=true;this.renderLibraryScan();this.renderSetupDiagnostics();
+        if(this.setupStep==="library")this.showSetupStep("switch");
+      }
+    }catch{
+      this.libraryScanState="error";
+      this.libraryScanProgress={error:"No se pudo comprobar el escaneo. Pulsa Reintentar escaneo."};
+      this.renderLibraryScan();this.renderSetupDiagnostics();
+    }finally{this.libraryScanPolling=false;}
+  }
+  async loadCatalog(force=false){
+    if(!this.ha?.user?.is_admin||this.equipmentStored?.has_jailbreak!==true||
+      !this.setupLoaded||this.catalogLoading||(this.catalogLoaded&&!force))return;
+    const requestId=++this.catalogRequestId;
+    this.catalogLoading=true;this.setupCatalogComplete=false;
+    this.q("#save-title-status").textContent="Leyendo aplicaciones instaladas…";
+    this.validateSetup();
+    try{
+      const answer=await this.ha.callService("ps5_connect","list_games",
+        {entry_id:this.cfg.entry},undefined,true,true);
+      if(requestId!==this.catalogRequestId)return;
+      const catalog=this.serviceResult(answer);
+      if(!Array.isArray(catalog?.titles))throw new Error("Catálogo incompleto");
+      this.setupCatalogComplete=catalog.incomplete===false&&catalog.registered_unavailable===false;
+      this.setupTitles=catalog.titles.filter(item=>!item.system&&item.title_id!=="PSUP00001")
+        .sort((a,b)=>(a.title_name||a.title_id).localeCompare(b.title_name||b.title_id,"es"));
+      this.catalogLoaded=true;
+      this.renderSetup();
+      this.q("#save-title-status").textContent=this.setupCatalogComplete?"":
+        "La lista de aplicaciones está incompleta. Actualiza los datos para reintentar.";
+      if(this.setupStep==="application"&&this.applicationComplete())
+        this.showSetupStep(this.suggestedSetupStep());
+      else this.renderSetupSteps();
+    }catch{
+      if(requestId===this.catalogRequestId){
+        this.catalogLoaded=false;this.setupCatalogComplete=false;
+        this.q("#save-title-status").textContent=
+          "No se pudo leer el catálogo. Pulsa Actualizar datos para reintentar.";
+      }
+    }finally{
+      if(requestId===this.catalogRequestId){this.catalogLoading=false;this.validateSetup();}
+    }
+  }
+  async saveTitle(){
+    this.validateSetup();
+    const button=this.q("#save-title");
+    if(button.disabled)return;
+    const title_id=this.setupChoice.title_id;
+    this.setupTitleSaving=true;this.validateSetup();
+    this.q("#save-title-status").textContent="Validando la aplicación con la consola…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","save_title",
+        {entry_id:this.cfg.entry,title_id},undefined,true,true);
+      const saved=this.serviceResult(answer);
+      if(saved?.title_id!==title_id)throw new Error("La aplicación guardada no coincide");
+      this.setupStored={...(this.setupStored||{}),title_id};
+      this.q("#save-title-status").textContent="Aplicación guardada. Elige el enchufe de alimentación.";
+      this.showSetupStep("switch");
+    }catch{
+      this.q("#save-title-status").textContent="No se pudo validar la aplicación. Actualiza el catálogo y vuelve a elegirla.";
+    }finally{this.setupTitleSaving=false;this.validateSetup();}
+  }
+  async resetSetup(){
+    const button=this.q("#confirm-reset-setup"),status=this.q("#reset-setup-status");
+    if(button.disabled||!this.ha?.user?.is_admin)return;
+    button.disabled=true;button.classList.add("loading");
+    this.q("#cancel-reset-setup").disabled=true;
+    status.textContent="Guardando y comprobando los respaldos…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","reset_setup",
+        {entry_id:this.cfg.entry,confirmed:true},undefined,true,true);
+      const result=this.serviceResult(answer);
+      if(result?.reset!==true||typeof result.backup_id!=="string")
+        throw new Error("El reinicio no se pudo verificar");
+      this.q("#reset-setup-dialog").close();
+      this.equipmentStored={};this.setupStored={};this.setupChoice={};
+      this.setupUsers=[];this.setupTitles=[];this.setupLoaded=false;
+      this.remotePlayProfiles=[];this.remotePlayProfile="";this.remotePlayReady=false;
+      this.renderRemotePlayProfiles();
+      this.controllerProfiles=[];this.renderControllerProfiles();
+      this.jailbreakReady=false;
+      this.setupStep="equipment";
+      this.renderEquipment();this.renderSetup();
+      await this.loadSetup(true);
+      this.q("#reset-setup-result").textContent=
+        (result.reloaded===false?"Configuración reiniciada, pero la integración no se recargó. Recárgala desde Home Assistant. ":"Configuración reiniciada. ")+
+        "Respaldo para restauración: "+result.backup_id+
+        (result.remote_play_backup_id?" · Uso a distancia: "+result.remote_play_backup_id:"");
+      this.q("#restore-backup-id").value=result.backup_id;
+    }catch{
+      status.textContent="No se pudo completar el respaldo y reinicio. La configuración podría seguir activa; compruébala antes de reintentar.";
+    }finally{
+      button.disabled=false;button.classList.remove("loading");
+      this.q("#cancel-reset-setup").disabled=false;
+    }
+  }
+  confirmRestoreSetup(){
+    const backup_id=this.q("#restore-backup-id").value.trim();
+    if(!this.ha?.user?.is_admin)return;
+    if(!/^ps5_connect\.setup_backup\.[A-Za-z0-9_-]+\.[0-9a-f]{16}$/.test(backup_id)){
+      this.q("#restore-setup-result").textContent="Introduce un ID de respaldo válido.";return;
+    }
+    this.restoreBackupId=backup_id;
+    this.q("#restore-setup-description").textContent=
+      "Se restaurará el respaldo «"+backup_id+"» y se reemplazará la configuración actual.";
+    this.q("#restore-setup-status").textContent="";
+    this.q("#restore-setup-dialog").showModal();
+  }
+  async restoreSetup(){
+    const backup_id=this.restoreBackupId;
+    const button=this.q("#confirm-restore-setup"),status=this.q("#restore-setup-status");
+    if(!this.ha?.user?.is_admin||!backup_id||button.disabled)return;
+    button.disabled=true;button.classList.add("loading");
+    this.q("#cancel-restore-setup").disabled=true;
+    status.textContent="Comprobando y restaurando el respaldo…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","restore_setup",
+        {entry_id:this.cfg.entry,backup_id,confirmed:true},undefined,true,true);
+      const result=this.serviceResult(answer);
+      if(result?.restored!==true)throw new Error("Restauración sin verificar");
+      this.q("#restore-setup-dialog").close();
+      this.equipmentStored={};this.setupStored={};this.setupChoice={};
+      this.setupUsers=[];this.setupTitles=[];this.setupLoaded=false;
+      this.remotePlayProfiles=[];this.remotePlayProfile="";this.remotePlayReady=false;
+      this.jailbreakReady=undefined;
+      this.setupStep="equipment";
+      await this.loadSetup(true);
+      const previous=result.previous_backup_id;
+      this.q("#restore-setup-result").textContent=(result.reloaded===false?
+        "Respaldo restaurado, pero la integración no se recargó. Recárgala desde Home Assistant.":
+        "Respaldo restaurado. Comprueba los datos antes de continuar.")+
+        (typeof previous==="string"?" Respaldo del estado anterior: "+previous:
+          " No se recibió el ID del respaldo anterior; consulta los registros antes de otra restauración.");
+      if(typeof previous==="string")this.q("#restore-backup-id").value=previous;
+    }catch{status.textContent="No se pudo verificar la restauración. Comprueba el estado antes de repetirla.";}
+    finally{button.disabled=false;button.classList.remove("loading");
+      this.q("#cancel-restore-setup").disabled=false;}
   }
   connectedCallback(){
     if(!this.profileTimer)this.profileTimer=setInterval(()=>this.tickPin(),1000);
+    if(!this.powerTimer)this.powerTimer=setInterval(()=>{
+      if(this.setupActive&&this.setupStep==="summary"&&!document.hidden)
+        void this.loadPanelPowerStatus();
+    },5000);
   }
   disconnectedCallback(){
     clearInterval(this.profileTimer);this.profileTimer=null;
+    clearInterval(this.powerTimer);this.powerTimer=null;
   }
   node(tag, text, cls="") {
     const e = document.createElement(tag); e.className=cls; e.textContent=text; return e;
@@ -373,6 +1214,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(this.setupActive)this.renderSetupSwitches();
     const p=ha.states[this.cfg.player], s=ha.states[this.cfg.library], r=ha.states[this.cfg.recent];
     const startState=this.cfg.start_button?ha.states[this.cfg.start_button]:null;
+    if(!this.setupActive&&ha.user?.is_admin)void this.loadPanelPowerStatus();
     const signature=[p,s,r,startState,ha.user?.is_admin];
     if(this.last && signature.every((e,i)=>this.last[i]===e))return;
     this.last=signature;
@@ -392,6 +1234,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     status.className=this.online?"":"off";
     status.textContent=this.online?("En línea"+(console_version?" · v"+console_version:"")):"Sin conexión";
     status.disabled=true;
+    this.renderRelease(s?.attributes||{});
     this.games=new Map();
     for(const label of p?.attributes.source_list||[]){
       const m=label.match(/^(.*) \[([A-Z]{4}\d{5})\]$/);
@@ -411,22 +1254,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.q("dialog").close();
       this.pendingTitle=null;
     }
-    const power=this.q("#power");
-    power.replaceChildren();
-    if(ha.user?.is_admin){
-      const start=this.button("Encender",()=>this.startConsole(),"primary");
-      start.disabled=!startState||startState.state==="unavailable"||this.busy;
-      if(!this.cfg.start_button)start.title="El encendido estará disponible cuando se configure un método de inicio en PS5 Connect.";
-      power.append(start);
-    }
-    if(ha.user?.is_admin && s?.attributes.console_power){
-      power.append(this.node("small","Consola"));
-      for(const [action,label] of [["standby","Suspender"],["reboot","Reiniciar"],["shutdown","Apagar"]]){
-        const b=this.button(label,()=>this.confirmPower(action,label),action==="shutdown"?"danger":"");
-        b.disabled=!this.online;
-        power.append(b);
-      }
-    }
+    this.renderPower();
     const live=this.q(".live"); live.replaceChildren();
     if(!this.ids.length)live.append(this.node("p",this.online?"No hay aplicaciones abiertas.":"La PS5 no responde. Los controles están desactivados.","muted"));
     for(const id of this.ids){
@@ -442,6 +1270,86 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     }
     const gridKey=JSON.stringify([this.online,p?.attributes.source_list,this.ids,this.history,s?.attributes.incomplete,s?.attributes.registered_unavailable,s?.attributes.cover_revision]);
     if (this.gridKey!==gridKey) {this.gridKey=gridKey;this.grid();}
+  }
+  renderRelease(attributes){
+    const update=this.online&&attributes.update_available===true&&
+      /^\d+\.\d+\.\d+$/.test(attributes.latest_version||"");
+    this.q("#release").hidden=!update;
+    this.q("#releases-footer").hidden=update;
+    if(update){
+      this.q("#release-title").textContent="Actualización disponible · PS5Upload "+attributes.latest_version;
+      this.q("#release-detail").textContent="Versión en la consola: "+(attributes.console_version||"desconocida");
+    }
+  }
+  async loadPanelPowerStatus(force=false){
+    if(!this.ha?.user?.is_admin||this.powerStatusLoading||
+      !force&&Date.now()-(this.powerStatusCheckedAt||0)<15000)return;
+    this.powerStatusLoading=true;this.powerStatusCheckedAt=Date.now();
+    try{
+      await this.readConsoleState();
+    }catch{
+      this.restWakeAvailable=false;this.consoleState="unknown";
+    }finally{this.powerStatusLoading=false;this.renderPower();}
+  }
+  async readConsoleState(){
+    const answer=await this.ha.callService("ps5_connect","setup_status",
+      {entry_id:this.cfg.entry},undefined,true,true);
+    const status=this.serviceResult(answer);
+    if(status?.host_connection!=="ready")
+      throw new Error("La app local no está vinculada a esta consola");
+    this.restWakeAvailable=status?.rest_wake_available===true;
+    this.consoleState=status?.console_state||"unknown";
+    if(this.consoleState==="rest")this.powerTestVerified=false;
+    return this.consoleState;
+  }
+  async waitForConsoleOn(){
+    for(let attempt=0;attempt<12;attempt++){
+      try{if(await this.readConsoleState()==="on")return true;}catch{}
+      if(attempt<11)await new Promise(resolve=>setTimeout(resolve,1500));
+    }
+    return false;
+  }
+  renderPower(){
+    if(!this.ha||!this.cfg)return;
+    const ha=this.ha,power=this.q("#power"),s=ha.states[this.cfg.library];
+    const startState=this.cfg.start_button?ha.states[this.cfg.start_button]:null;
+    const legacy=!!startState&&startState.state!=="unavailable";
+    const rest=this.restWakeAvailable===true&&this.consoleState==="rest";
+    if(!this.online)this.q("#status").textContent=this.consoleState==="on"?
+      "PS5 encendida · PS5Upload sin conexión":this.consoleState==="rest"?
+      "PS5 en reposo":"PS5Upload sin conexión";
+    const hint=rest?"Desde reposo":this.consoleState==="on"?
+      "Consola encendida según DDP":"Para encender desde apagado se requiere un mando Bluetooth configurado";
+    power.replaceChildren();
+    if(ha.user?.is_admin){
+      const start=this.button("Encender",()=>this.startConsole(),"primary");
+      start.disabled=!(legacy||rest)||!!this.busy;
+      if(!legacy)start.title=hint;
+      power.append(start);
+      if(!legacy)power.append(this.node("small",hint));
+    }
+    if(ha.user?.is_admin&&s?.attributes.console_power){
+      power.append(this.node("small","Consola"));
+      for(const [action,label] of [["standby","Suspender"],["reboot","Reiniciar"],["shutdown","Apagar"]]){
+        const button=this.button(label,()=>this.confirmPower(action,label),action==="shutdown"?"danger":"");
+        button.disabled=!this.online;
+        power.append(button);
+      }
+    }
+    this.renderSummaryPowerTest();
+  }
+  renderSummaryPowerTest(){
+    if(!this.cfg||!this.ha||!this.q("#setup-start"))return;
+    const oldButton=this.cfg.start_button&&this.ha.states[this.cfg.start_button];
+    const legacy=!!oldButton&&oldButton.state!=="unavailable";
+    const rest=this.restWakeAvailable===true&&this.consoleState==="rest";
+    const button=this.q("#setup-start");
+    button.disabled=!(legacy||rest)||!!this.busy||this.setupStep!=="summary";
+    this.q("#setup-power-help").textContent=this.powerTestVerified===true?
+      "Última prueba de encendido superada: la consola respondió como encendida.":rest?
+      "La consola está en reposo. Pulsa Encender para verificar su reactivación con Uso a distancia.":
+      legacy?"Apaga la consola, espera a que termine y pulsa Encender para probar la secuencia configurada.":
+      "La prueba de encendido aún no está disponible. Se necesita un mando Bluetooth configurado o una consola en reposo con Uso a distancia.";
   }
   async showPad(mode){
     const dialog=this.q("#pad-dialog");
@@ -580,7 +1488,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       .then(answer=>this.setPin(this.serviceResult(answer)))
       .catch(()=>{}).finally(()=>{this.pinPolling=false});
   }
-  allowed(id){return this.online && !id.startsWith("NPXS") && id!=="PSUP00001"}
+  allowed(id){return this.online && !id.startsWith("NPXS") && id!=="PSUP00001" &&
+    !/^RP(?:GM|MD)\d{5}$/.test(id)}
   grid(){
     const grid=this.q("#games"); const items=document.createDocumentFragment();
     const normalize=s=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
@@ -610,16 +1519,55 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     d.append(row);
   }
   async startConsole(){
-    if(this.busy||!this.cfg.start_button||!this.ha.user?.is_admin)return;
+    if(this.busy||!this.ha.user?.is_admin)return false;
     this.busy=true;
     const msg=this.q("#notice");
     try{
-      msg.textContent="Iniciando secuencia de encendido…";
-      await this.ha.callService("button","press",{entity_id:this.cfg.start_button});
-      msg.textContent="Encender · solicitud enviada. Comprueba el estado de la consola.";
+      msg.textContent="Comprobando el estado de la consola…";
+      let statusAvailable=true;
+      try{await this.readConsoleState();}
+      catch{statusAvailable=false;this.consoleState="unknown";this.restWakeAvailable=false;}
+      if(this.consoleState==="on"){
+        msg.textContent="La consola ya estaba encendida. Apágala antes de probar el encendido.";
+        return "already_on";
+      }
+      const oldButton=this.cfg.start_button&&this.ha.states[this.cfg.start_button];
+      const legacy=!!oldButton&&oldButton.state!=="unavailable";
+      const rest=this.restWakeAvailable===true&&this.consoleState==="rest";
+      if(rest){
+        msg.textContent="Reactivando desde reposo…";
+        const answer=await this.ha.callService("ps5_connect","wake_from_rest",
+          {entry_id:this.cfg.entry},undefined,true,true);
+        if(this.serviceResult(answer)?.on!==true)throw new Error("Encendido sin verificar");
+        this.consoleState="on";
+        this.powerTestVerified=true;
+        msg.textContent="La consola respondió como encendida.";
+        return true;
+      }else if(legacy){
+        msg.textContent="Iniciando secuencia de encendido…";
+        await this.ha.callService("button","press",{entity_id:this.cfg.start_button});
+        if(statusAvailable){
+          msg.textContent="Solicitud enviada. Esperando la respuesta de la consola…";
+          if(await this.waitForConsoleOn()){
+            this.powerTestVerified=true;
+            msg.textContent="La consola respondió como encendida.";
+            return true;
+          }
+        }
+        this.powerTestVerified=false;
+        msg.textContent="Encender · solicitud enviada, pero la consola no confirmó el arranque.";
+        return null;
+      }
+      msg.textContent="No hay un método de encendido disponible para este estado.";
+      return false;
     }catch{
-      msg.textContent="No se pudo iniciar el encendido. Comprueba el estado de PS5 Connect antes de repetir.";
-    }finally{this.busy=false;}
+      this.powerTestVerified=false;
+      msg.textContent="No se pudo verificar el encendido. Comprueba la consola antes de repetir.";
+      return false;
+    }finally{
+      this.busy=false;this.renderPower();
+      if(this.setupActive)this.renderSetupDiagnostics();
+    }
   }
   confirmPower(action,label){
     this.pendingTitle=null;

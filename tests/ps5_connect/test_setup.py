@@ -33,12 +33,34 @@ class SetupTests(unittest.TestCase):
         })
         self.assertEqual(
             setup.setup_status({
+                "setup_has_jailbreak": True,
+                "setup_controller_type": "dualsense",
                 "setup_uid": 7, "setup_title_id": "PPSA00001",
                 "setup_switch_entity_id": "switch.ps5_plug",
                 "show_panel": True,
             }),
-            selected,
+            {**selected, "has_jailbreak": True, "controller_type": "dualsense",
+             "switch_configured": True},
         )
+
+    def test_equipment_requires_explicit_mode_and_controller(self):
+        self.assertEqual(setup.validate_equipment(True, "dualsense"),
+                         {"has_jailbreak": True, "controller_type": "dualsense"})
+        for mode, controller in ((None, "dualsense"), ("yes", "dualsense"),
+                                 (False, "unknown")):
+            with self.subTest(mode=mode, controller=controller):
+                with self.assertRaises(ValueError):
+                    setup.validate_equipment(mode, controller)
+
+    def test_switch_choice_can_be_saved_without_console_catalog(self):
+        exists = lambda entity_id: entity_id == "switch.ps5_plug"
+        self.assertEqual(setup.validate_switch_choice("switch.ps5_plug", exists),
+                         "switch.ps5_plug")
+        self.assertEqual(setup.validate_switch_choice("", exists), "")
+        for invalid in ("light.ps5_plug", "switch.missing", None):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    setup.validate_switch_choice(invalid, exists)
 
     def test_refuses_ambiguous_or_unactivated_profile(self):
         with self.assertRaisesRegex(ValueError, "ambiguous"):
@@ -73,6 +95,27 @@ class SetupTests(unittest.TestCase):
             with self.subTest(partial=partial):
                 with self.assertRaisesRegex(ValueError, "incomplete"):
                     setup.verified_catalog_titles(partial)
+
+    def test_application_selection_requires_one_regular_catalog_title(self):
+        self.assertEqual(setup.validate_title_choice("PPSA00001", self.titles),
+                         "PPSA00001")
+        for title_id, titles in (
+            ("PSUP00001", [{"title_id": "PSUP00001", "system": False}]),
+            ("PPSA00001", self.titles * 2),
+            ("PPSA00001", [{**self.titles[0], "system": True}]),
+            ("MISSING", self.titles),
+        ):
+            with self.subTest(title_id=title_id, titles=titles):
+                with self.assertRaises(ValueError):
+                    setup.validate_title_choice(title_id, titles)
+
+    def test_application_requires_a_saved_profile_that_is_still_ready(self):
+        self.assertEqual(setup.validate_user_choice(7, self.users), 7)
+        for users in ([], self.users * 2, [{**self.users[0], "activated": False}]):
+            with self.subTest(users=users):
+                with self.assertRaises(ValueError):
+                    setup.validate_user_choice(7, users)
+
     def test_refuses_system_or_ambiguous_title_and_stale_switch(self):
         for titles in (
             [{**self.titles[0], "system": True}],

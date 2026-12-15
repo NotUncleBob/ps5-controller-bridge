@@ -1,0 +1,187 @@
+"""Private loopback client for the PS5 Connect Home Assistant app."""
+
+from __future__ import annotations
+
+import json
+from urllib.parse import quote
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from .ava_wire import address
+
+
+HOST_API = "http://127.0.0.1:8724"
+
+
+class HostError(ValueError):
+    """Local host app unavailable or unable to complete an operation."""
+
+
+class HostConsoleMismatch(HostError):
+    """The local app belongs to another console."""
+
+
+def _request(path: str, payload: dict | None = None, *, timeout: int = 8) -> dict:
+    request = Request(
+        HOST_API + path,
+        data=json.dumps(payload).encode("utf-8") if payload is not None else None,
+        headers={"Content-Type": "application/json"} if payload is not None else {},
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            result = json.load(response)
+    except HTTPError as exc:
+        if exc.code == 400:
+            message = ("Controller backup check was refused" if path == "/api/controllers/check-backups"
+                       else "Controller archive or restore was refused; check the identity" if path in ("/api/controllers/archive", "/api/controllers/restore")
+                       else "Remote Play removal was refused; check the profile" if path == "/api/rp/remove"
+                       else "Remote Play reset or restore was refused" if path in ("/api/rp/reset", "/api/rp/restore")
+                       else "Remote Play wake was refused; check rest mode and the paired profile" if path == "/api/rp/wake"
+                       else "Remote Play pairing was refused; check the profile and PIN")
+            raise HostError(message) from exc
+        raise HostError("PS5 Connect host app returned an error") from exc
+    except (URLError, TimeoutError, OSError, ValueError) as exc:
+        raise HostError("PS5 Connect host app is not available") from exc
+    if not isinstance(result, dict) or result.get("ok") is not True:
+        raise HostError("PS5 Connect host app returned an invalid result")
+    return result
+
+
+def remote_play_profiles() -> list[str]:
+    result = _request("/api/rp/profiles", timeout=3)
+    profiles = result.get("profiles")
+    if not isinstance(profiles, list) or any(not isinstance(name, str) for name in profiles):
+        raise HostError("PS5 Connect host app returned invalid pairings")
+    return profiles
+
+
+def start_slow_scan(console_ip: str, profile: str, language: str) -> dict:
+    result = _request("/api/rp/scan/start", {
+        "console_ip": console_ip, "profile": profile, "language": language,
+    })
+    if result.get("started") is not True or result.get("profile") != profile:
+        raise HostError("Remote Play library scan did not start")
+    return result
+
+
+def slow_scan_status(console: str, profile: str) -> dict:
+    result = _request("/api/rp/scan/status?profile=" + quote(profile, safe=""))
+    if result.get("console_ip") != address(console)[0] or result.get("profile") != profile or result.get("state") not in (
+            "idle", "running", "complete", "error"):
+        raise HostError("Remote Play library scan status is invalid")
+    return result
+
+
+def slow_titles(console: str, profile: str) -> dict:
+    result = _request("/api/rp/titles?profile=" + quote(profile, safe=""))
+    rows = result.get("titles")
+    if (result.get("console_ip") != address(console)[0]
+            or not isinstance(rows, list) or len(rows) > 4000
+            or type(result.get("complete")) is not bool
+            or any(not isinstance(row, dict) or row.get("category") not in ("game", "media")
+                   or type(row.get("index")) is not int or not 1 <= row["index"] <= 2000
+                   or not isinstance(row.get("name"), str) for row in rows)):
+        raise HostError("Remote Play library is invalid")
+    return result
+
+
+def controller_profiles() -> list[dict]:
+    result = _request("/api/controllers", timeout=3)
+    profiles = result.get("profiles")
+    if (not isinstance(profiles, list) or any(
+            not isinstance(row, dict) or not isinstance(row.get("name"), str)
+            or row.get("type") not in ("dualsense", "dualshock4")
+            or row.get("format") not in ("ps5ctl", "bridge")
+            or type(row.get("has_record")) is not bool for row in profiles)):
+        raise HostError("PS5 Connect host app returned invalid controller profiles")
+    return profiles
+
+
+def archive_controller(name: str) -> dict:
+    result = _request("/api/controllers/archive", {"name": name, "confirmed": True})
+    if (result.get("removed") is not True or result.get("name") != name
+            or not isinstance(result.get("backup_id"), str)):
+        raise HostError("Controller archive was not verified")
+    return {"removed": True, "name": name, "backup_id": result["backup_id"]}
+
+
+def restore_controller(backup_id: str) -> dict:
+    result = _request("/api/controllers/restore",
+                      {"backup_id": backup_id, "confirmed": True})
+    name = backup_id.rsplit("-", 1)[0]
+    if (result.get("restored") is not True or result.get("backup_id") != backup_id
+            or result.get("name") != name):
+        raise HostError("Controller restore was not verified")
+    return {"restored": True, "name": name, "backup_id": backup_id}
+
+
+def check_controller_backups(backup_ids: list[str]) -> list[str]:
+    result = _request("/api/controllers/check-backups", {"backup_ids": backup_ids})
+    names = result.get("names")
+    if (not isinstance(names, list) or len(names) != len(backup_ids)
+            or any(not isinstance(name, str) for name in names)):
+        raise HostError("Controller backup preflight was not verified")
+    return names
+
+
+def host_status() -> dict:
+    # /api/state performs two 1.5 s DDP probes when the console is silent.
+    return _request("/api/state", timeout=7)
+
+
+def require_host_console(console: str) -> dict:
+    """Refuse to manage local pairings from an unrelated HA entry."""
+    expected, _ = address(console)
+    host = host_status()
+    if host.get("console_ip") != expected:
+        raise HostConsoleMismatch("PS5 Connect host app is configured for another console")
+    return host
+
+
+def pair_remote_play(console_ip: str, profile: str, account_id_b64: str,
+                     pin: str, passcode: str = "") -> dict:
+    result = _request("/api/rp/pair", {
+        "console_ip": console_ip, "profile": profile,
+        "account_id_b64": account_id_b64, "pin": pin,
+        "passcode": passcode,
+    }, timeout=125)
+    if result.get("paired") is not True or result.get("profile") != profile:
+        raise HostError("Remote Play pairing was not verified")
+    return {"paired": True, "profile": profile}
+
+
+def wake_from_rest(console_ip: str, profile: str) -> dict:
+    result = _request("/api/rp/wake", {"console_ip": console_ip, "profile": profile},
+                      timeout=55)
+    if result.get("on") is not True or result.get("source") not in (
+            "already_on", "remote_play_wake"):
+        raise HostError("Remote Play wake was not verified")
+    return {"on": True, "source": result["source"]}
+
+
+def remove_remote_play(profile: str) -> dict:
+    result = _request("/api/rp/remove", {"profile": profile, "confirmed": True})
+    if (result.get("removed") is not True or result.get("profile") != profile
+            or not isinstance(result.get("backup_id"), str)):
+        raise HostError("Remote Play removal was not verified")
+    return {"removed": True, "profile": profile,
+            "backup_id": result["backup_id"]}
+
+
+def reset_remote_play() -> dict:
+    result = _request("/api/rp/reset", {"confirmed": True})
+    if (result.get("reset") is not True
+            or not isinstance(result.get("profiles_removed"), int)
+            or result.get("backup_id") is not None
+            and not isinstance(result.get("backup_id"), str)):
+        raise HostError("Remote Play reset was not verified")
+    return {"reset": True, "profiles_removed": result["profiles_removed"],
+            "backup_id": result["backup_id"]}
+
+
+def restore_remote_play(backup_id: str) -> dict:
+    result = _request("/api/rp/restore", {"backup_id": backup_id, "confirmed": True})
+    if result.get("restored") is not True or result.get("backup_id") != backup_id:
+        raise HostError("Remote Play restore was not verified")
+    return {"restored": True, "backup_id": backup_id,
+            "previous_backup_id": result.get("previous_backup_id")}

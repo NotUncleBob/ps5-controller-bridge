@@ -3,6 +3,8 @@
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .release_status import RELEASES_URL, newer
+
 
 async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([Library(entry)])
@@ -26,9 +28,14 @@ class Library(CoordinatorEntity, SensorEntity):
         data = self.coordinator.library or {}
         return {
             "cover_revision": self.coordinator.cover_revision,
-            "console_version": self.coordinator.engine.version,
-            "profiles_available": True,
-            "console_power": True,
+            "console_version": self.coordinator.engine.version if self.coordinator.engine else None,
+            "latest_version": self.coordinator.release_status.latest,
+            "update_available": newer(
+                self.coordinator.engine.version if self.coordinator.engine else None,
+                self.coordinator.release_status.latest),
+            "releases_url": RELEASES_URL,
+            "profiles_available": self.coordinator.engine is not None,
+            "console_power": self.coordinator.engine is not None,
             "retained_from_previous": data.get("retained_from_previous", False),
             **{key: data.get(key) for key in
                ("incomplete", "registered_unavailable", "source")},

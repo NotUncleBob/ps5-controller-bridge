@@ -110,6 +110,24 @@ async def activate_user(engine, uid):
     return {"user": updated}
 
 
+async def prepare_user(engine, uid):
+    """Resolve one selected profile, activating only a verified empty slot."""
+    if type(uid) is not int or not 0 < uid <= 2**32 - 1:
+        raise EngineError("Invalid console user ID")
+    users = profile_users(await engine.profile_info())
+    matches = [user for user in users if user["uid"] == uid]
+    if len(matches) != 1 or type(matches[0]["slot"]) is not int:
+        raise EngineError("Cannot identify this user's account slot")
+    user = matches[0]
+    if not user["activated"]:
+        if user["account_id_hex"]:
+            raise EngineError("This account has an ID but is not active; resolve it on the console")
+        user = (await activate_user(engine, uid))["user"]
+    if not user["activated"] or not user["account_id_b64"]:
+        raise EngineError("The selected profile is not ready for Remote Play")
+    return {"user": user}
+
+
 def validate_pin_status(value):
     if not isinstance(value, dict) or not isinstance(value.get("state"), str):
         raise EngineError("Invalid Remote Play status")
