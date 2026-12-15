@@ -70,8 +70,8 @@ test("the plug picker prioritizes connected console switches and preserves the s
   };
   panel.renderSetupSwitches();
   assert.deepEqual(select.options.map(o => o.value), [
-    "switch.console", "switch.ps5_pro_plug", "switch.tv", "switch.room", "switch.play_station",
-    "", "switch.display", "switch.ps5_slim", "switch.light"
+    "", "switch.console", "switch.ps5_pro_plug", "switch.tv", "switch.room", "switch.play_station",
+    "switch.display", "switch.ps5_slim", "switch.light"
   ]);
   assert.equal(select.value, "");
   assert.equal(panel.setupSwitchCount, 6);
@@ -80,7 +80,8 @@ test("the plug picker prioritizes connected console switches and preserves the s
   panel.setupChoice.switch_entity_id = "switch.display";
   panel.ha.states.offline.state = "off";
   panel.renderSetupSwitches();
-  assert.equal(select.options[0].value, "switch.ps5_slim");
+  assert.equal(select.options[0].label, "Sin enchufe");
+  assert.equal(select.options[1].value, "switch.ps5_slim");
   assert.equal(select.value, "switch.display");
 });
 

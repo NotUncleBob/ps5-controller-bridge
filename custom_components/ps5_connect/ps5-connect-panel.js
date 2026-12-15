@@ -671,10 +671,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       a.name.localeCompare(b.name,"es",{sensitivity:"base",numeric:true})||a.id.localeCompare(b.id));
     const options=switches.map(({id,name,available})=>
       this.setupOption(id,name+" · "+id+(available?"":" · Sin conexión"),!available));
-    // Keep the default choice next to the top matches on mobile, without selecting a plug.
-    const top=switches.filter(item=>item.available&&item.preferred).length;
-    options.splice(top,0,this.setupOption("","Sin enchufe"));
-    select.replaceChildren(...options);
+    select.replaceChildren(this.setupOption("","Sin enchufe"),...options);
     if(chosen&&!switches.some(item=>item.id===chosen))
       select.append(this.setupOption(chosen,"Ya no disponible · "+chosen,true));
     select.value=chosen;
