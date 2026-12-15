@@ -391,7 +391,6 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       result.textContent="Solicitando encendido…";
       const verified=await this.startConsole();
       result.textContent=verified===true?"La consola respondió como encendida.":
-        verified==="on_after_error"?"La PS5 está encendida, pero no se pudo confirmar la secuencia completa.":
         verified==="rest_wake"?"La consola salió de reposo. Apágala completamente para probar el encendido desde cero.":
         verified==="already_on"?"La consola ya estaba encendida. Apágala antes de probar el encendido.":
         verified===null?"Solicitud enviada. Comprueba el estado de la consola.":
@@ -1912,7 +1911,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(!this.usbTimer)this.usbTimer=setInterval(()=>this.checkControllerUSB(),3000);
     if(!this.profileTimer)this.profileTimer=setInterval(()=>this.tickPin(),1000);
     if(!this.powerTimer)this.powerTimer=setInterval(()=>{
-      if(!document.hidden&&(this.setupActive?this.setupStep==="summary":this.panelReady))
+      if(this.setupActive&&this.setupStep==="summary"&&!document.hidden)
         void this.loadPanelPowerStatus();
     },5000);
   }
@@ -2014,7 +2013,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     }
   }
   async loadPanelPowerStatus(force=false){
-    if(!this.ha?.user?.is_admin||this.powerStatusLoading||this.busy||
+    if(!this.ha?.user?.is_admin||this.powerStatusLoading||
       !force&&Date.now()-(this.powerStatusCheckedAt||0)<15000)return;
     this.powerStatusLoading=true;this.powerStatusCheckedAt=Date.now();
     try{
@@ -2088,7 +2087,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     power.replaceChildren();
     if(ha.user?.is_admin){
       const start=this.button("Encender",()=>this.startConsole(),"primary");
-      start.disabled=!(bluetooth||legacy||rest)||!!this.busy||this.consoleState==="on";
+      start.disabled=!(bluetooth||legacy||rest)||!!this.busy;
       if(!legacy)start.title=hint;
       power.append(start);
       if(!legacy)power.append(this.node("small",hint));
@@ -2411,16 +2410,11 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(this.busy||!this.ha.user?.is_admin)return false;
     this.busy=true;
     const msg=this.q("#notice");
-    let requested=false;
     try{
-      this.renderPower();
       msg.textContent="Comprobando el estado de la consola…";
       let statusAvailable=true;
       try{await this.readConsoleState();}
-      catch{
-        statusAvailable=false;this.hostConnection="unavailable";this.consoleState="unknown";
-        this.restWakeAvailable=false;this.bluetoothStartAvailable=false;
-      }
+      catch{statusAvailable=false;this.consoleState="unknown";this.restWakeAvailable=false;}
       if(this.consoleState==="on"){
         msg.textContent="La consola ya estaba encendida. Apágala antes de probar el encendido.";
         return "already_on";
@@ -2431,7 +2425,6 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       const bluetooth=this.bluetoothStartAvailable===true;
       if(rest){
         msg.textContent="Reactivando desde reposo…";
-        requested=true;
         const answer=await this.ha.callService("ps5_connect","wake_from_rest",
           {entry_id:this.cfg.entry},undefined,true,true);
         if(this.serviceResult(answer)?.on!==true)throw new Error("Encendido sin verificar");
@@ -2444,7 +2437,6 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         msg.textContent="Encendiendo con el mando Bluetooth configurado…";
         const languages={es:"spa",en:"eng",de:"deu",fr:"fra",it:"ita",nl:"nld"};
         const language=languages[(this.ha?.language||"en").split("-")[0]]||"eng";
-        requested=true;
         const answer=await this.ha.callService("ps5_connect","start_bluetooth",
           {entry_id:this.cfg.entry,language},undefined,true,true);
         const result=this.serviceResult(answer);
@@ -2474,19 +2466,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         msg.textContent="Encender · solicitud enviada, pero la consola no confirmó el arranque.";
         return null;
       }
-      msg.textContent=this.startUnavailableReason();
+      msg.textContent="No hay un método de encendido disponible para este estado.";
       return false;
     }catch{
       this.powerTestVerified=false;
-      // A later startup step can fail after the console has already powered on.
-      if(requested){
-        try{
-          if(await this.readConsoleState()==="on"){
-            msg.textContent="La PS5 está encendida, pero no se pudo confirmar la secuencia completa.";
-            return "on_after_error";
-          }
-        }catch{}
-      }
       msg.textContent="No se pudo verificar el encendido. Comprueba la consola antes de repetir.";
       return false;
     }finally{
