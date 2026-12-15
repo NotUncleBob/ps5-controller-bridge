@@ -1,6 +1,6 @@
 # PS5 Connect app: estado y descubrimiento
 
-Versión de desarrollo 0.3.1. Esta app ofrece estado DDP, perfiles de Uso a distancia, escaneo gradual de títulos y encendido mediante una identidad Bluetooth ya guardada. Verifica autenticación y cifrado con el mando físico apagado, y restaura el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. La integración de Home Assistant envía únicamente el ELF oficial de PS5Upload tras la confirmación de que la consola ya está liberada.
+Versión de desarrollo 0.3.2. Esta app ofrece estado DDP, perfiles de Uso a distancia, escaneo gradual de títulos y encendido mediante una identidad Bluetooth ya guardada. Verifica autenticación y cifrado con el mando físico apagado, y restaura el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. La integración de Home Assistant envía únicamente el ELF oficial de PS5Upload tras la confirmación de que la consola ya está liberada.
 
 ## Configuración
 
@@ -24,5 +24,7 @@ La búsqueda usa una consulta DDP de difusión. La app usa `host_network` para r
 ## Estado del producto
 
 La integración `custom_components/ps5_connect` usa esta API local para el estado, los perfiles, la biblioteca y el encendido. Las pruebas actuales son simuladas; faltan instalación en HAOS y verificación con la consola y el mando reales. El mando visual para pulsaciones libres sigue deshabilitado.
+
+La app monta la configuración de Home Assistant en `/homeassistant` con acceso de solo lectura, según la [configuración oficial de carpetas para Apps](https://contributors.home-assistant.io/apps/reference/configuration/). Si existe una identidad anterior en `/homeassistant/ps5-bt-lab/mandos/<nombre>`, el asistente puede importarla a `/data/controllers` al pulsar **Importar identidad anterior**. Valida el modelo, los reportes y el registro de consola antes de publicar la copia; nunca reemplaza una identidad con el mismo nombre ni modifica el origen. Después requiere la verificación Bluetooth habitual.
 
 Procedencia: `ddp.py` adapta la consulta de `rp-ps5-homeassistant`, commit `4b38b6e`. Los módulos Bluetooth usados por el encendido proceden del mismo commit y se incluyen bajo `third_party/ps5ctl` con su licencia GPL-3.0.

@@ -48,6 +48,10 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
             "setup_status": Mock(return_value={"has_jailbreak": True}),
             "save_verified_backup": AsyncMock(return_value="setup-backup"),
             "controller_profiles": Mock(return_value=[{"name": "ds4"}]),
+            "lab_controller_profiles": Mock(return_value=[
+                {"name": "older", "type": "dualshock4"}]),
+            "import_lab_controller": Mock(return_value={
+                "imported": True, "name": "older", "type": "dualshock4"}),
             "archive_controller": Mock(return_value={
                 "removed": True, "name": "ds4", "backup_id": "ds4-0123456789abcdef"}),
             "attach_remote_play_backup": AsyncMock(),
@@ -98,6 +102,13 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "not confirmed"):
             await self.handle(call)
         self.ns["open_scanned_title"].assert_not_called()
+
+    async def test_old_identity_import_is_explicit_and_stays_with_configured_console(self):
+        result = await self.handle(SimpleNamespace(
+            service="import_lab_controller", data={"entry_id": "entry", "name": "older"}))
+        self.assertTrue(result["imported"])
+        self.ns["import_lab_controller"].assert_called_once_with("older")
+        self.ns["require_host_console"].assert_called_once_with("192.168.1.50")
 
     async def test_ps5upload_start_requires_saved_route_and_confirmation(self):
         self.entry.runtime_data.bootstrap_lock = asyncio.Lock()

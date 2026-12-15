@@ -131,6 +131,15 @@ archive_controller:
       required: true
       selector:
         boolean:
+import_lab_controller:
+  name: Import an earlier controller identity
+  description: Copy a validated identity from the old ps5-bt-lab folder without changing its original files or replacing an existing identity. Administrator only.
+  fields:
+    name:
+      name: Earlier controller identity
+      required: true
+      selector:
+        text:
 reset_setup:
   name: Restart PS5 Connect setup
   description: Save and verify private backups, then clear the PS5Upload pairing, local Remote Play profiles, controller identities and setup choices. The console address remains. Administrator only.
@@ -256,7 +265,7 @@ operations:
   description: List supported AVA1 operations.
 launch:
   name: Launch
-  description: Launch an application by title ID.
+  description: Launch an application by title ID through PS5Upload, or a confirmed scanned title through Remote Play when configured without jailbreak.
   fields:
     title_id:
       name: Title ID

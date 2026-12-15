@@ -12,6 +12,8 @@ Los módulos ava_client.py, ava_wire.py, ava_crypto.py, covers.py, profiles.py y
 
 Esta versión local aún no se ha instalado ni probado con hardware real. El asistente admite las rutas con y sin jailbreak: en la primera usa PS5Upload para perfiles y catálogo; en la segunda conserva el escaneo gradual por Uso a distancia y permite abrir los títulos cuya lectura fue confirmada. La app local verifica una identidad Bluetooth ya guardada y el botón Encender comprueba encendido y Uso a distancia. En la ruta liberada abre además la aplicación elegida e inicia PS5Upload. El mando visual para pulsaciones libres sigue deshabilitado.
 
+Cuando Home Assistant conserva una identidad de `ps5-bt-lab`, el asistente ofrece importarla explícitamente desde el montaje de solo lectura de la app local. La copia se valida y el original permanece intacto; después se verifica Bluetooth con el mando físico apagado.
+
 La instalación nueva debe verificar en HAOS: entrada AVA1, catálogo, perfiles, portadas, mando, Uso a distancia, encendido real desde apagado y arranque tras un corte de luz. No se deben borrar respaldos de instalaciones anteriores durante esa verificación.
 
 Las portadas nuevas usarán /config/www/ps5_connect. La carpeta previa /config/www/ps5 no se toca ni se borra.

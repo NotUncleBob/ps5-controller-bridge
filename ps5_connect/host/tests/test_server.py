@@ -318,6 +318,38 @@ class AppTests(unittest.TestCase):
             httpd.server_close()
             worker.join(timeout=3)
 
+    def test_lab_import_requires_confirmation_and_stays_local(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        base = f"http://127.0.0.1:{httpd.server_port}/api/controllers/lab"
+        try:
+            with mock.patch.object(server, "available_lab_profiles", return_value=[
+                    {"name": "ds4", "type": "dualshock4"}]):
+                with urlopen(base, timeout=3) as response:
+                    self.assertEqual(json.load(response)["profiles"][0]["name"], "ds4")
+            with mock.patch.object(server, "import_lab_profile", return_value={
+                    "imported": True, "name": "ds4", "type": "dualshock4"}) as imported:
+                with self.assertRaises(HTTPError) as denied:
+                    urlopen(Request(base + "/import", data=b'{"name":"ds4"}'), timeout=3)
+                self.assertEqual(denied.exception.code, 400)
+                denied.exception.close()
+                imported.assert_not_called()
+                with urlopen(Request(base + "/import", data=b'{"name":"ds4","confirmed":true}'),
+                             timeout=3) as response:
+                    self.assertTrue(json.load(response)["imported"])
+                imported.assert_called_once_with(server.CONTROLLER_DATA.parent, "ds4")
+            httpd.ingress = True
+            with self.assertRaises(HTTPError) as denied:
+                urlopen(base, timeout=3)
+            self.assertEqual(denied.exception.code, 403)
+            denied.exception.close()
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
     def test_removal_requires_confirmation_and_returns_backup_reference(self):
         httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         httpd.ingress = False

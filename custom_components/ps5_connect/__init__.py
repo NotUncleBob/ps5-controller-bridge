@@ -20,7 +20,7 @@ from .ava_wire import PairingError
 from .catalog import retain_titles
 from .covers import fetch_icon, missing_icons, save_icon
 from .dashboard import register_assets, schedule_panel
-from .host_client import HostConsoleMismatch, HostError, archive_controller, bluetooth_status, check_controller_backups, controller_profiles, open_scanned_title, pair_remote_play, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_bluetooth, start_slow_scan, verify_bluetooth, wake_from_rest
+from .host_client import HostConsoleMismatch, HostError, archive_controller, bluetooth_status, check_controller_backups, controller_profiles, import_lab_controller, lab_controller_profiles, open_scanned_title, pair_remote_play, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_bluetooth, start_slow_scan, verify_bluetooth, wake_from_rest
 from .profiles import activate_user, generate_pin, prepare_user, profile_users, users_with_avatars, validate_pin_status
 from .release_status import ReleaseStatus
 from .ps5upload_start import start_ps5upload
@@ -153,7 +153,7 @@ async def async_setup(hass, config):
         coordinator = entry.runtime_data
         engine = coordinator.engine
         name = call.service
-        if name in ("reset_setup", "restore_setup", "archive_controller",
+        if name in ("reset_setup", "restore_setup", "archive_controller", "import_lab_controller",
                     "pair_remote_play", "remove_remote_play", "wake_from_rest",
                     "bluetooth_status", "verify_bluetooth", "start_bluetooth"):
             try:
@@ -166,7 +166,7 @@ async def async_setup(hass, config):
                 "setup_status", "save_equipment", "save_switch", "list_games", "start_slow_scan", "slow_scan_status",
                 "bluetooth_status", "verify_bluetooth", "start_bluetooth",
                 "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "pair_remote_play", "remove_remote_play", "wake_from_rest", "check_direct",
-                "reset_setup", "restore_setup", "archive_controller"):
+                "reset_setup", "restore_setup", "archive_controller", "import_lab_controller"):
             raise HomeAssistantError("Pair PS5Upload before using console services")
         try:
             if name == "start_ps5upload":
@@ -343,6 +343,13 @@ async def async_setup(hass, config):
                     options.pop("setup_bt_verified", None)
                     hass.config_entries.async_update_entry(entry, options=options)
                 return archived
+            if name == "import_lab_controller":
+                try:
+                    result = await hass.async_add_executor_job(
+                        import_lab_controller, call.data["name"])
+                except HostError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
+                return result
             if name == "users":
                 return await users_with_avatars(engine)
             if name == "setup_status":
@@ -371,6 +378,11 @@ async def async_setup(hass, config):
                 except HostError:
                     controllers = []
                     controller_available = False
+                try:
+                    lab_profiles = (await hass.async_add_executor_job(lab_controller_profiles)
+                                    if controller_available else [])
+                except HostError:
+                    lab_profiles = []
                 selected_rp = entry.options.get("setup_rp_profile")
                 return {**setup_status(entry.options),
                         "host_connection": host_connection,
@@ -393,6 +405,7 @@ async def async_setup(hass, config):
                         "remote_play_ready": bool(selected_rp and selected_rp in rp_profiles),
                         "remote_play_profiles": rp_profiles,
                         "controller_profiles_available": controller_available,
+                        "lab_controller_profiles": lab_profiles,
                         "controller_profiles": controllers}
             if name == "save_equipment":
                 try:
@@ -634,10 +647,10 @@ async def async_setup(hass, config):
 
     names = ("check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status",
-             "launch", "stop", "suspend", "resume", "power")
+             "launch", "stop", "suspend", "resume", "power", "import_lab_controller")
     required_response = {"check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth",
-             "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status"}
-    admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
+             "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status"}
+    admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
     for name in names:
         fields = {vol.Optional("entry_id"): str}
         if name == "operations":
@@ -674,9 +687,10 @@ async def async_setup(hass, config):
         elif name == "remove_remote_play":
             fields[vol.Required("profile")] = vol.All(str, vol.Match(r"^[A-Za-z0-9._-]{1,32}$"))
             fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
-        elif name == "archive_controller":
+        elif name in ("archive_controller", "import_lab_controller"):
             fields[vol.Required("name")] = vol.All(str, vol.Match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"))
-            fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
+            if name == "archive_controller":
+                fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
         elif name == "finish_ava_pairing":
             fields[vol.Required("code")] = vol.All(str, vol.Match(r"^[0-9]{6}$"))
         elif name == "reset_setup":

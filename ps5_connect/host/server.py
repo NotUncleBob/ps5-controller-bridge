@@ -14,11 +14,12 @@ from urllib.parse import parse_qs, urlsplit
 
 import ddp
 from library_scan import SlowLibrary
+from lab_import import available as available_lab_profiles, import_profile as import_lab_profile
 from bluetooth_power import BluetoothPower
 from controllers import ControllerProfilesError, archive_controller_profile, check_controller_backups, list_controller_profiles, restore_controller_profile
 from remote_play import RemotePlay, RemotePlayActionError, RemotePlayError
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
 RP_DATA = Path(os.environ.get("PS5_CONNECT_RP_DATA", "/data/remote_play"))
 CONTROLLER_DATA = Path(os.environ.get("PS5_CONNECT_CONTROLLER_DATA", "/data/controllers"))
@@ -160,6 +161,11 @@ class Handler(BaseHTTPRequestHandler):
                                 "profiles": list_controller_profiles(CONTROLLER_DATA)})
             except ControllerProfilesError as exc:
                 self.send_json({"ok": False, "error": str(exc)}, 409)
+        elif route == "/api/controllers/lab":
+            if getattr(self.server, "ingress", False):
+                self.send_json({"ok": False, "error": "local_only"}, 403)
+                return
+            self.send_json({"ok": True, "profiles": available_lab_profiles()})
         elif route == "/api/bt/status":
             if getattr(self.server, "ingress", False):
                 self.send_json({"ok": False, "error": "local_only"}, 403)
@@ -216,7 +222,8 @@ class Handler(BaseHTTPRequestHandler):
                          "/api/rp/open",
                          "/api/bt/verify", "/api/bt/start",
                          "/api/rp/reset", "/api/rp/restore", "/api/controllers/archive",
-                         "/api/controllers/restore", "/api/controllers/check-backups"):
+                         "/api/controllers/restore", "/api/controllers/check-backups",
+                         "/api/controllers/lab/import"):
             self.send_json({"ok": False, "error": "not_found"}, 404)
             return
         try:
@@ -276,6 +283,11 @@ class Handler(BaseHTTPRequestHandler):
             elif route == "/api/controllers/check-backups":
                 result = {"names": check_controller_backups(
                     CONTROLLER_DATA, request.get("backup_ids"))}
+            elif route == "/api/controllers/lab/import":
+                if request.get("confirmed") is not True:
+                    raise ValueError("Confirmation is required")
+                result = import_lab_profile(CONTROLLER_DATA.parent,
+                                            request.get("name"))
             elif route in ("/api/controllers/archive", "/api/controllers/restore"):
                 if request.get("confirmed") is not True:
                     raise ValueError("Confirmation is required")

@@ -1,5 +1,5 @@
 name: PS5 Connect
-version: "0.3.1"
+version: "0.3.2"
 slug: ps5_connect
 description: Local PS5 status, Remote Play library and Bluetooth power for PS5 Connect
 arch:
@@ -9,6 +9,10 @@ init: false
 startup: services
 boot: auto
 host_network: true
+# Read the earlier PS5 Bluetooth identity in place for an explicit import.
+map:
+  - type: homeassistant_config
+    read_only: true
 host_dbus: true
 privileged:
   - NET_ADMIN

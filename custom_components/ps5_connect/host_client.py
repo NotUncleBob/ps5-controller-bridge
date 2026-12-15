@@ -40,6 +40,7 @@ def _request(path: str, payload: dict | None = None, *, timeout: int = 8) -> dic
                 raise HostError(reason if isinstance(reason, str) and len(reason) <= 240
                                 else "Bluetooth controller action was refused") from exc
             message = ("Controller backup check was refused" if path == "/api/controllers/check-backups"
+                       else "Old controller import was refused; check the identity" if path == "/api/controllers/lab/import"
                        else "Controller archive or restore was refused; check the identity" if path in ("/api/controllers/archive", "/api/controllers/restore")
                        else "Remote Play removal was refused; check the profile" if path == "/api/rp/remove"
                        else "Remote Play reset or restore was refused" if path in ("/api/rp/reset", "/api/rp/restore")
@@ -113,6 +114,24 @@ def controller_profiles() -> list[dict]:
             or type(row.get("has_record")) is not bool for row in profiles)):
         raise HostError("PS5 Connect host app returned invalid controller profiles")
     return profiles
+
+
+def lab_controller_profiles() -> list[dict]:
+    result = _request("/api/controllers/lab", timeout=5)
+    profiles = result.get("profiles")
+    if (not isinstance(profiles, list) or any(
+            not isinstance(row, dict) or not isinstance(row.get("name"), str)
+            or row.get("type") not in ("dualsense", "dualshock4") for row in profiles)):
+        raise HostError("Old controller profiles could not be listed")
+    return profiles
+
+
+def import_lab_controller(name: str) -> dict:
+    result = _request("/api/controllers/lab/import", {"name": name, "confirmed": True},
+                      timeout=20)
+    if result.get("imported") is not True or result.get("name") != name:
+        raise HostError("Old controller profile could not be verified after import")
+    return {"imported": True, "name": name, "type": result.get("type")}
 
 
 def bluetooth_status(name: str) -> dict:

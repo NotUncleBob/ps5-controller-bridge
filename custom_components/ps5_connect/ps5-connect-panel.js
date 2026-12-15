@@ -222,7 +222,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <div id="remote-play-card" class="setup-card"><h3>Uso a distancia</h3><small id="rp-help">Selecciona y verifica primero el perfil de la consola. Después registra Uso a distancia con un PIN de ocho dígitos.</small><div id="rp-manual-fields" hidden><label for="rp-profile">Nombre local del perfil</label><input id="rp-profile" type="text" maxlength="32" autocomplete="off"><label for="rp-account">ID de cuenta (base64)</label><input id="rp-account" type="text" autocomplete="off" spellcheck="false"></div><label for="rp-pin">PIN de Uso a distancia (ocho dígitos)</label><input id="rp-pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off"><div class="actions"><button id="rp-generate-pin" type="button">Generar PIN en la consola</button><button id="rp-code" type="button">Código de acceso del perfil</button></div><div id="rp-code-display" class="code-preview" aria-live="polite"></div><div class="actions"><button id="pair-remote-play" type="button" class="primary" disabled>Emparejar Uso a distancia</button><button id="continue-remote-play" type="button" class="primary" hidden>Continuar</button></div><div id="rp-existing-wrap" hidden><label for="rp-existing">Perfiles locales ya emparejados</label><select id="rp-existing"></select><div class="actions"><button id="remove-remote-play" type="button" class="danger">Quitar perfil elegido</button></div></div><small id="rp-status" role="status"></small></div>
 <div id="application-card" class="setup-card"><label for="setup-title">Aplicación de liberación</label><select id="setup-title" aria-describedby="setup-title-help"><option value="">Elige una aplicación</option></select><small id="setup-title-help">Selecciona la aplicación que usarás para liberar la consola. El catálogo se lee desde PS5Upload.</small><div class="actions"><button id="save-title" type="button" class="primary" disabled>Continuar con esta aplicación</button></div><small id="save-title-status" role="status"></small></div>
 <div id="library-card" class="setup-card"><h3>Biblioteca</h3><p>Se revisará cada título mediante Uso a distancia. Este proceso puede tardar varios minutos.</p><p id="library-scan-progress" role="status">Preparando el escaneo…</p><div class="actions"><button id="retry-library-scan" type="button">Reintentar escaneo</button></div></div>
-<div id="controller-card" class="setup-card"><h3>Mando Bluetooth</h3><p>Elige la identidad guardada del mando que encenderá la consola. El mando físico debe estar apagado durante la verificación.</p><label for="setup-controller">Identidad del mando</label><select id="setup-controller"><option value="">Elige una identidad</option></select><div class="actions"><button id="open-verify-controller" type="button" class="primary" disabled>Verificar mando Bluetooth</button></div><small id="setup-controller-status" role="status"></small></div>
+<div id="controller-card" class="setup-card"><h3>Mando Bluetooth</h3><p>Elige la identidad guardada del mando que encenderá la consola. El mando físico debe estar apagado durante la verificación.</p><label for="setup-controller">Identidad del mando</label><select id="setup-controller"><option value="">Elige una identidad</option></select><div class="actions"><button id="open-verify-controller" type="button" class="primary" disabled>Verificar mando Bluetooth</button></div><small id="setup-controller-status" role="status"></small><div id="lab-import" hidden><label for="lab-controller">Identidad anterior en Home Assistant</label><select id="lab-controller"><option value="">Elige una identidad para importar</option></select><small>Se copiará y verificará. El original permanecerá en su ubicación.</small><div class="actions"><button id="import-lab-controller" type="button" disabled>Importar identidad anterior</button></div><small id="lab-import-status" role="status"></small></div></div>
 <div id="switch-card" class="setup-card"><label for="setup-switch">Enchufe de alimentación</label><select id="setup-switch" aria-describedby="setup-switch-help"><option value="">Sin enchufe</option></select><small id="setup-switch-help">Los interruptores de Home Assistant se cargan al abrir esta pantalla.</small><small id="setup-switch-count"></small><div class="actions"><button id="save-switch" type="button" class="primary" disabled>Guardar elección de enchufe</button></div><small id="save-switch-status" role="status"></small></div>
 </div>
 <section id="setup-summary" class="setup-card" hidden><h3>Configuración guardada</h3><p>Apaga la consola y espera a que termine. Después pulsa Encender para probar la configuración completa.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
@@ -284,6 +284,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#save-title").onclick = () => this.saveTitle();
     this.q("#retry-library-scan").onclick = () => this.startLibraryScan(true);
     this.q("#setup-controller").onchange = () => this.renderSetupController();
+    this.q("#lab-controller").onchange = () => this.renderSetupController();
+    this.q("#import-lab-controller").onclick = () => this.importLabController();
     this.q("#open-verify-controller").onclick = () => this.confirmVerifyController();
     this.q("#cancel-verify-controller").onclick = () => this.q("#verify-controller-dialog").close();
     this.q("#confirm-verify-controller").onclick = () => this.verifySetupController();
@@ -832,6 +834,40 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#setup-controller-status").textContent=this.controllerVerified&&
       this.controllerName===select.value?"Identidad verificada: "+this.controllerName:
       !rows.length?"Prepara una identidad compatible con el mando elegido y su registro de consola.":"";
+    const lab=this.q("#lab-controller"),previousLab=lab.value;
+    const names=new Set((this.controllerProfiles||[]).map(row=>row.name));
+    const candidates=(this.labControllerProfiles||[]).filter(row=>
+      !names.has(row.name)&&(kind==="existing"||row.type===kind));
+    lab.replaceChildren();
+    const placeholder=document.createElement("option");placeholder.value="";
+    placeholder.textContent="Elige una identidad para importar";lab.append(placeholder);
+    for(const row of candidates){
+      const option=document.createElement("option");option.value=row.name;
+      option.textContent=row.name+" · "+(row.type==="dualsense"?"DualSense":"DualShock 4");
+      lab.append(option);
+    }
+    lab.value=candidates.some(row=>row.name===previousLab)?previousLab:"";
+    this.q("#lab-import").hidden=!candidates.length;
+    this.q("#import-lab-controller").disabled=!lab.value||!!this.labImporting;
+  }
+  async importLabController(){
+    const name=this.q("#lab-controller").value;
+    if(!name||!this.ha?.user?.is_admin||this.labImporting)return;
+    const status=this.q("#lab-import-status");
+    this.labImporting=true;this.renderSetupController();
+    status.textContent="Copiando y verificando la identidad anterior…";
+    try{
+      const response=await this.ha.callService("ps5_connect","import_lab_controller",
+        {entry_id:this.cfg.entry,name},undefined,true,true);
+      const result=this.serviceResult(response);
+      if(result?.imported!==true||result.name!==name)throw new Error("Importación no verificada");
+      await this.loadSetup(true);
+      if(!this.setupLoaded)throw new Error("No se pudo actualizar el asistente");
+      this.q("#setup-controller").value=name;
+      this.renderSetupController();
+      status.textContent="Identidad importada. Apaga el mando físico y verifica Bluetooth.";
+    }catch{status.textContent="No se pudo importar la identidad. Comprueba el registro anterior y que el nombre no esté en uso.";}
+    finally{this.labImporting=false;this.renderSetupController();}
   }
   confirmVerifyController(){
     const name=this.q("#setup-controller").value;
@@ -1002,6 +1038,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.controllerProfilesAvailable=selection?.controller_profiles_available===true;
       this.controllerProfiles=Array.isArray(selection?.controller_profiles)?
         selection.controller_profiles.filter(row=>row&&typeof row.name==="string"&&
+          ["dualsense","dualshock4"].includes(row.type)):[];
+      this.labControllerProfiles=Array.isArray(selection?.lab_controller_profiles)?
+        selection.lab_controller_profiles.filter(row=>row&&typeof row.name==="string"&&
           ["dualsense","dualshock4"].includes(row.type)):[];
       this.controllerName=selection?.controller_name||"";
       this.controllerVerified=selection?.controller_verified===true;
