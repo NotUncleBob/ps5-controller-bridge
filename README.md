@@ -1,6 +1,6 @@
 # PS5 Connect
 
-Proyecto en desarrollo. Consulta el [diseño de la fusión](docs/PS5_CONNECT_DESIGN.md), la [integración AVA1 inicial](custom_components/ps5_connect/README.md), el [mando visual](ps5_connect/ui/README.md) y el [estado del empaquetado](docs/HA_APP_PACKAGING.md). La app de host todavía no es instalable ni sustituye por sí sola a las instalaciones anteriores.
+Proyecto en desarrollo. Consulta el [diseño de la fusión](docs/PS5_CONNECT_DESIGN.md), la [integración AVA1 inicial](custom_components/ps5_connect/README.md), el [mando visual](ps5_connect/ui/README.md) y el [estado del empaquetado](docs/HA_APP_PACKAGING.md). La app de host 0.1.0 ofrece solo estado y descubrimiento, y todavía no sustituye el flujo de control. Consulta también la [procedencia de código](docs/SOURCE_PROVENANCE.md).
 
 ## Base conservada: ps5-controller-bridge
 

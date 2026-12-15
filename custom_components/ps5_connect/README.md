@@ -15,7 +15,7 @@ El usuario ordenó retirar PS5 Control y PS5Upload de Home Assistant, y el agent
 - El config flow AVA1 exige que PS5Upload ya responda en la consola. Sin él, termina en «ayudante no disponible».
 - El botón Encender del panel utiliza provisionalmente la entidad button de rp_ps5 para la misma consola. Al faltar esa entidad, queda deshabilitado.
 
-La app autónoma de PS5 Connect debe aportar el arranque y la preparación necesarios antes de instalar y probar esta entrada como reemplazo completo. El componente DualSense visual de ps5_connect/ui todavía no se sirve desde este panel; falta definir el empaquetado de assets de la app y de la integración.
+La app autónoma de PS5 Connect debe aportar el arranque y la preparación necesarios antes de instalar y probar esta entrada como reemplazo completo. El componente DualSense de ps5_connect/ui ya se sirve como recurso local del panel. Muestra el código solo en memoria y un mando en vivo deshabilitado como vista previa; todavía faltan el servicio Bluetooth y el asistente que guardará el código.
 
 Cuando esas dependencias estén resueltas, la instalación nueva debe verificar: entrada AVA1, catálogo completo, perfiles, portadas, ejecución de títulos, controles y un arranque real desde apagado. No se deben borrar los respaldos de las instalaciones anteriores durante esa verificación.
 

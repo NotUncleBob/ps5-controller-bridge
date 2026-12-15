@@ -309,3 +309,19 @@ button:disabled,
   .pad-body { grid-template-columns: 1fr; justify-items: center; gap: 12px; }
   .pad-cluster { width: min(100%, 164px); }
 }
+
+@container (max-width: 310px) {
+  .pad[data-mode="code"] .pad-cluster--face {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+  }
+  .pad[data-mode="code"] .pad-cluster--face .pad-gap { display: none; }
+  .pad[data-mode="code"] .pad-cluster--face .pad-button {
+    flex: none;
+    width: 52px;
+  }
+  .pad[data-mode="code"] .pad-shoulders { margin-bottom: 10px; }
+}
+
+.pad[data-mode="live"] button:disabled { opacity: .65; }

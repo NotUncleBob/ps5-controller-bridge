@@ -22,3 +22,9 @@ El panel asigna los atributos state (disconnected, connecting, ready, sending, c
 Para traducir la interfaz, asignar un objeto parcial a la propiedad labels; acepta codeTitle, liveTitle, codeHint, liveHint, close, codeInput, codeSlots, typeCode, undo, clear, dpad, face, empty, states y buttons. El valor del código solo se guarda en memoria del componente mientras está conectado y se borra al desmontarlo.
 
 Los colores heredan las variables del tema de Home Assistant. El diseño no contiene imágenes ni marcas propietarias. Los botones usan elementos HTML nativos de 44 px o más y etiquetas accesibles.
+
+## Empaquetado y vista previa
+
+Los archivos de esta carpeta son la fuente del mando. Antes de distribuir la integración, ejecutar python -B ps5_connect/ui/sync_assets.py para generar las copias dentro de custom_components/ps5_connect/static. El mismo comando con --check verifica que no haya diferencias en CI. dashboard.py sirve las copias bajo /ps5-connect-static.
+
+El panel muestra ambos modos como vista previa. El código se conserva solo mientras el modal está abierto y se borra al cerrarlo; todavía no se guarda en HA. El mando en vivo aparece deshabilitado y no despacha comandos de red mientras no exista un servicio Bluetooth propio. La prueba visual se hizo con componentes de 320 px y 375 px: a 320 px los botones Triángulo y Cuadrado quedan juntos bajo la cruceta y no hay desbordamiento horizontal.

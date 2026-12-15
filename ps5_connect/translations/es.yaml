@@ -1,0 +1,4 @@
+configuration:
+  console_ip:
+    name: Dirección IP de la PS5
+    description: IPv4 privada para consultar el estado DDP de la consola.

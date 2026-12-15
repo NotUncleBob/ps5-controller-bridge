@@ -14,6 +14,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import EngineError
 from .ava_client import ACTIONS, AvaClient
+from .catalog import retain_titles
 from .covers import fetch_icon, missing_icons, save_icon
 from .dashboard import register_assets, schedule_panel
 from .profiles import activate_user, generate_pin, users_with_avatars, validate_pin_status
@@ -22,19 +23,6 @@ DOMAIN = "ps5_connect"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["media_player", "sensor"]
-
-
-def retain_titles(previous, current):
-    """Keep known IDs visible while the current inventory is incomplete."""
-    if not previous or not (current.get("incomplete") or current.get("registered_unavailable")):
-        return current
-    known = {row["title_id"]: row for row in previous.get("titles", [])
-             if row.get("title_id")}
-    for row in current.get("titles", []):
-        if row.get("title_id"):
-            known[row["title_id"]] = row
-    return {**current, "titles": sorted(known.values(), key=lambda row: row["title_id"]),
-            "retained_from_previous": True}
 
 
 class Coordinator(DataUpdateCoordinator):

@@ -142,6 +142,12 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 .user strong{display:block;margin-bottom:6px}#pin{margin-top:14px;padding:16px;border:1px solid #344f75;border-radius:18px;background:#111f37}
 .user small{display:block}.user button{margin-top:10px}
 #pin code{font-size:23px;letter-spacing:2px;color:#a2d4ff}#pin small{display:block;margin-top:6px}
+#controller-ui .actions{margin-top:12px}
+#controller-ui .muted{margin-top:8px;max-width:640px}
+#pad-dialog{width:min(620px,calc(100vw - 20px));max-width:620px;max-height:calc(100dvh - 20px);padding:12px}
+#pad-dialog ps5-connect-pad{display:block}
+#pad-dialog .pad-explainer{margin:8px 8px 12px;color:#c7d6ee;font-size:14px}
+@media(max-width:640px){#pad-dialog{padding:8px}#controller-ui .actions button{min-height:44px}}
 </style>
 <main>
 <header><h1>PS5<span> Connect</span></h1><div class="row"><button id="status" type="button"></button></div></header>
@@ -149,14 +155,20 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <div id="notice" role="status"></div>
 <section id="accounts" class="section" hidden><div class="row"><h2>Usuarios</h2><button id="refresh-users" type="button">Actualizar</button></div><div id="users"></div>
 <div id="pin"><div class="row"><h3>Remote Play</h3><button id="generate-pin" type="button">Generar PIN</button></div><div id="pin-status" role="status" class="muted">Sin PIN activo.</div></div></section>
+<section id="controller-ui" class="section"><div class="row"><h2>Mando</h2><small>Vista previa</small></div>
+<p class="muted">El código se escribe aquí sin pulsar botones en la consola. El mando en vivo estará disponible cuando se conecte el servicio Bluetooth.</p>
+<div class="actions"><button id="show-code" type="button">Código del perfil</button><button id="show-controller" type="button">Ver mando Bluetooth</button></div></section>
 <section class="section"><h2>En ejecución</h2><div class="live"></div></section>
 <section class="section"><div class="row"><h2>Biblioteca</h2><small id="count"></small></div>
 <nav><button id="all" class="selected">Todos</button><button id="recent">Recientes</button><input type="search" placeholder="Buscar por nombre o ID" aria-label="Buscar juegos"></nav>
-<div id="games"></div></section></main><dialog aria-label="PS5 Connect"></dialog>`;
+<div id="games"></div></section></main><dialog aria-label="PS5 Connect"></dialog><dialog id="pad-dialog" aria-label="Mando PS5 Connect"></dialog>`;
     this.q = s => root.querySelector(s);
     this.q("input").oninput = () => this.grid();
     this.q("#refresh-users").onclick = () => this.loadUsers(true);
     this.q("#generate-pin").onclick = () => this.generatePin();
+    this.q("#show-code").onclick = () => this.showPad("code");
+    this.q("#show-controller").onclick = () => this.showPad("live");
+    this.q("#pad-dialog").addEventListener("close", event => event.target.replaceChildren());
     for (const key of ["all","recent"]) this.q("#"+key).onclick = () => {
       this.recent = key === "recent";
       this.q("#all").classList.toggle("selected",!this.recent);
@@ -257,6 +269,39 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     }
     const gridKey=JSON.stringify([this.online,p?.attributes.source_list,this.ids,this.history,s?.attributes.incomplete,s?.attributes.registered_unavailable,s?.attributes.cover_revision]);
     if (this.gridKey!==gridKey) {this.gridKey=gridKey;this.grid();}
+  }
+  async showPad(mode){
+    const dialog=this.q("#pad-dialog");
+    dialog.replaceChildren(this.node("p","Cargando mando…","muted"));
+    if(!dialog.open)dialog.showModal();
+    try{
+      await import("/ps5-connect-static/dualsense-pad.mjs?v=0.1.1");
+      if(!dialog.open)return;
+      const code=mode==="code";
+      const note=this.node("p",code
+        ?"El código permanece en esta pantalla y todavía no se guarda en Home Assistant."
+        :"Vista previa: las pulsaciones están deshabilitadas hasta conectar el servicio Bluetooth.",
+        "pad-explainer");
+      const pad=document.createElement("ps5-connect-pad");
+      pad.mode=code?"code":"live";
+      if(code){
+        pad.labels={codeHint:"Se escribe aquí; no se pulsan botones en la consola."};
+        pad.addEventListener("ps5-code-change",event=>{
+          note.textContent="Código local: "+event.detail.value.length+" de 4 botones. Todavía no se guarda en Home Assistant.";
+        });
+      }else{
+        pad.labels={liveHint:"Vista previa. Los botones no envían pulsaciones a la consola.",
+          states:{disconnected:"Servicio Bluetooth pendiente"}};
+        pad.state="disconnected";
+        pad.setAttribute("disabled","");
+        pad.addEventListener("ps5-button-press",event=>event.stopPropagation());
+      }
+      pad.addEventListener("ps5-pad-close",()=>dialog.close());
+      dialog.replaceChildren(note,pad);
+    }catch{
+      dialog.replaceChildren(this.node("p","No se pudo cargar el mando visual.","muted"),
+        this.button("Cerrar",()=>dialog.close()));
+    }
   }
   serviceResult(value){
     return value?.response??value?.service_response??value?.result??value;

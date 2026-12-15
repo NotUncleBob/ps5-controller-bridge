@@ -192,7 +192,7 @@ export class Ps5ConnectPad extends HTMLElement {
 
     const style = element("link");
     style.rel = "stylesheet";
-    style.href = new URL("./dualsense-pad.css", import.meta.url).href;
+    style.href = new URL("./dualsense-pad.css?v=0.1.1", import.meta.url).href;
     root.append(style);
 
     const wrapper = element("section", "pad");

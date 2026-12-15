@@ -12,7 +12,7 @@ from .ava_wire import address
 
 PATH = "ps5-connect-dashboard"
 MODULE = "/ps5-connect-static/ps5-connect-panel.js"
-PANEL_VERSION = "0.1.0"
+PANEL_VERSION = "0.1.1"
 PANEL_URL = f"{MODULE}?v={PANEL_VERSION}"
 
 
@@ -22,6 +22,12 @@ async def register_assets(hass):
     await hass.http.async_register_static_paths([
         StaticPathConfig(
             MODULE, str(Path(__file__).with_name("ps5-connect-panel.js")), False),
+        StaticPathConfig(
+            "/ps5-connect-static/dualsense-pad.mjs",
+            str(Path(__file__).with_name("static") / "dualsense-pad.mjs"), False),
+        StaticPathConfig(
+            "/ps5-connect-static/dualsense-pad.css",
+            str(Path(__file__).with_name("static") / "dualsense-pad.css"), False),
         StaticPathConfig("/ps5-connect-art", folder, False),
     ])
 
