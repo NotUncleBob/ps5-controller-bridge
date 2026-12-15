@@ -269,6 +269,20 @@ pair_remote_play:
       required: false
       selector:
         text:
+verify_remote_play:
+  name: Verify Remote Play
+  description: Check the selected pairing without pressing buttons. Administrator only.
+  fields:
+    profile:
+      name: Local profile name
+      required: true
+      selector:
+        text:
+    passcode:
+      name: Updated four-digit profile access code
+      required: false
+      selector:
+        text:
 remove_remote_play:
   name: Remove Remote Play pairing
   description: After explicit confirmation, verify a private backup and remove only the selected local Remote Play profile. Administrator only.

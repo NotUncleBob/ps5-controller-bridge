@@ -287,6 +287,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#rp-code-profile").onclick = () => this.showSetupPasscode();
     this.q("#rp-profile").oninput = () => {
       this.remotePlaySessionVerified=false;
+      this.rpPasscode="";
+      this.renderSetupPasscode();
       this.validateRemotePlay();this.renderSetupSteps();
     };
     this.q("#rp-account").oninput = () => this.validateRemotePlay();
@@ -784,6 +786,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     const current=this.remotePlayReady===true&&this.remotePlayProfile===target&&
       (route!==true||verified);
     this.q("#pair-remote-play").hidden=current;
+    this.q("#rp-pin").hidden=current;
+    this.q('label[for="rp-pin"]').hidden=current;
+    this.q("#rp-generate-pin").hidden=current||route!==true;
+    this.q("#rp-code").disabled=!!this.rpChecking||!!this.rpPairing;
     this.q("#continue-remote-play").hidden=!current;
     this.q("#continue-remote-play").disabled=!current||!!this.rpChecking||
       !this.ha?.user?.is_admin;
@@ -796,7 +802,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#rp-generate-pin").disabled=route!==true||!verified||!this.online||
       this.remotePlayAvailable!==true||!!this.rpGenerating;
     this.q("#rp-generate-pin").classList.toggle("loading",!!this.rpGenerating);
-    this.q("#rp-help").textContent=route===false?
+    this.q("#rp-help").textContent=current?
+      "Perfil emparejado. Si necesitas corregir el código de acceso, introduce los cuatro botones antes de verificar.":
+      route===false?
       "Introduce un nombre local, el ID de cuenta en base64 y el PIN que muestra la consola. Todos los campos son visibles.":
       route===true?"Elige y verifica un perfil; el ID de cuenta se obtiene de PS5Upload. Introduce el PIN de ocho dígitos.":
       "Guarda el equipamiento para configurar Uso a distancia.";
@@ -810,8 +818,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     const languages={es:"spa",en:"eng",de:"deu",fr:"fra",it:"ita",nl:"nld"};
     const language=languages[(this.ha?.language||"en").split("-")[0]]||"eng";
     try{
+      const data={entry_id:this.cfg.entry,profile,language};
+      if(this.rpPasscode)data.passcode=this.rpPasscode;
       const answer=await this.ha.callService("ps5_connect","verify_remote_play",
-        {entry_id:this.cfg.entry,profile,language},undefined,true,true);
+        data,undefined,true,true);
       const result=this.serviceResult(answer);
       if(result?.verified!==true||result.profile!==profile||
         this.remotePlayProfile!==profile||
@@ -822,9 +832,11 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       status.textContent="Sesión de Uso a distancia verificada.";
       this.renderSetupSteps();this.renderSetupDiagnostics();
       return true;
-    }catch{
+    }catch(error){
       this.remotePlaySessionVerified=false;
-      status.textContent="El emparejamiento está guardado, pero la sesión no conectó. Revisa la consola o quita este emparejamiento y vuelve a registrarlo.";
+      const message=error?.message||"";
+      status.textContent=message.startsWith("Uso a distancia: ")?message:
+        "No se pudo comprobar la sesión. El perfil sigue emparejado. Revisa la consola y vuelve a verificar.";
       this.renderSetupSteps();this.renderSetupDiagnostics();
       return false;
     }finally{this.rpChecking=false;this.validateRemotePlay();}
@@ -850,7 +862,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       "7":["L1","L1"],"8":["L2","L2"],"9":["△","Triángulo"],"0":["□","Cuadrado"]};
     for(const selector of ["#rp-code-display","#rp-code-display-profile"]){
       const display=this.q(selector);display.replaceChildren();
-      if(!this.rpPasscode){display.append(this.node("small","Sin código de acceso"));continue;}
+      if(!this.rpPasscode){display.append(this.node("small",this.remotePlayReady?
+        "Se usará el código guardado, si existe.":"Sin código de acceso"));continue;}
       for(const digit of this.rpPasscode){
         const item=this.node("span","");item.setAttribute("aria-label",map[digit][1]+" ("+digit+")");
         item.append(this.node("strong",map[digit][0]),this.node("small",digit));display.append(item);
@@ -871,9 +884,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       const actions=this.node("div","","actions");
       actions.append(this.button("Cancelar",()=>dialog.close()),
         this.button("Guardar código de acceso",()=>{
-          if(pad.value&&pad.value.length!==4){note.textContent="Elige cuatro botones o borra el código.";return;}
+          if(pad.value&&pad.value.length!==4){note.textContent="Elige cuatro botones o limpia el código.";return;}
+          if(this.rpPasscode!==pad.value)this.remotePlaySessionVerified=false;
           this.rpPasscode=pad.value;
-          this.renderSetupPasscode();dialog.close();
+          this.renderSetupPasscode();this.validateRemotePlay();this.renderSetupSteps();dialog.close();
         },"primary"));
       dialog.replaceChildren(note,pad,actions);
     }catch{
@@ -936,6 +950,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         !manual&&result.profile!=="user_"+this.setupStored?.uid)
         throw new Error("Registro no verificado");
       this.remotePlayProfile=result.profile;this.remotePlayReady=true;
+      this.q("#rp-pin").value="";
       if(manual){this.libraryScanComplete=false;this.libraryScanAttempted=false;
         this.libraryScanState="idle";this.libraryScanProgress=null;}
       this.remotePlayProfiles=[...new Set([...(this.remotePlayProfiles||[]),result.profile])];
@@ -1405,6 +1420,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       if(result?.reset!==true||typeof result.backup_id!=="string")
         throw new Error("El reinicio no se pudo verificar");
       this.q("#reset-setup-dialog").close();
+      this.rpPasscode="";this.q("#rp-pin").value="";
       this.equipmentStored={};this.setupStored={};this.setupChoice={};
       this.setupUsers=[];this.setupTitles=[];this.setupLoaded=false;
       this.remotePlayProfiles=[];this.remotePlayProfile="";this.remotePlayReady=false;
@@ -1452,6 +1468,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       const result=this.serviceResult(answer);
       if(result?.restored!==true)throw new Error("Restauración sin verificar");
       this.q("#restore-setup-dialog").close();
+      this.rpPasscode="";this.q("#rp-pin").value="";
       this.equipmentStored={};this.setupStored={};this.setupChoice={};
       this.setupUsers=[];this.setupTitles=[];this.setupLoaded=false;
       this.remotePlayProfiles=[];this.remotePlayProfile="";this.remotePlayReady=false;

@@ -12,7 +12,7 @@ from .ava_wire import address
 
 PATH = "ps5-connect-dashboard"
 MODULE = "/ps5-connect-static/ps5-connect-panel.js"
-PANEL_VERSION = "0.3.13"
+PANEL_VERSION = "0.3.14"
 PANEL_URL = f"{MODULE}?v={PANEL_VERSION}"
 
 

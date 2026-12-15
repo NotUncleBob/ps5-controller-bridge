@@ -501,7 +501,7 @@ async def async_setup(hass, config):
                     console_ip, _ = address(entry.data["console"])
                     verified = await hass.async_add_executor_job(
                         verify_remote_play, console_ip, profile,
-                        call.data.get("language", "eng"))
+                        call.data.get("language", "eng"), call.data.get("passcode"))
                 except HostError as exc:
                     if entry.options.get("setup_rp_verified_profile") == profile:
                         options = dict(entry.options)
@@ -764,6 +764,7 @@ async def async_setup(hass, config):
             fields[vol.Optional("passcode", default="")] = vol.All(str, vol.Match(r"^$|^[0-9]{4}$"))
         elif name == "verify_remote_play":
             fields[vol.Required("profile")] = vol.All(str, vol.Match(r"^[A-Za-z0-9._-]{1,32}$"))
+            fields[vol.Optional("passcode")] = vol.All(str, vol.Match(r"^[0-9]{4}\Z"))
             fields[vol.Optional("language", default="eng")] = vol.In(
                 ["eng", "spa", "deu", "fra", "ita", "nld"])
         elif name == "remove_remote_play":

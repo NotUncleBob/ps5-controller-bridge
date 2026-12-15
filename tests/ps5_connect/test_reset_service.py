@@ -162,10 +162,16 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["verified"])
         self.ns["require_host_console"].assert_called_once_with("192.168.1.50")
         self.ns["verify_remote_play"].assert_called_once_with(
-            "192.168.1.50", "user_7", "spa")
+            "192.168.1.50", "user_7", "spa", None)
         self.hass.config_entries.async_update_entry.assert_called_once_with(
             self.entry, options={**self.entry.options,
                                  "setup_rp_verified_profile": "user_7"})
+        self.ns["verify_remote_play"].reset_mock()
+        request.data["passcode"] = "0132"
+        await self.handle(request)
+        self.ns["verify_remote_play"].assert_called_once_with(
+            "192.168.1.50", "user_7", "spa", "0132")
+        self.assertNotIn("0132", str(self.hass.config_entries.async_update_entry.call_args))
         self.ns["verify_remote_play"].reset_mock()
         request.data["profile"] = "other"
         with self.assertRaisesRegex(ValueError, "saved Remote Play profile"):
