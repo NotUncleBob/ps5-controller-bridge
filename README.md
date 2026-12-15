@@ -1,4 +1,8 @@
-# ps5-controller-bridge
+# PS5 Connect
+
+Proyecto en fase de diseño. La propuesta de fusión está en [docs/PS5_CONNECT_DESIGN.md](docs/PS5_CONNECT_DESIGN.md).
+
+## Base conservada: ps5-controller-bridge
 
 Bluetooth controller tools for PS5, combining a physical DualSense relay with
 experimental single-radio DualSense and DualShock 4 sessions.
