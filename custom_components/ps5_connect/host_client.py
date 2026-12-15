@@ -17,7 +17,11 @@ VERIFY_ERRORS = {
     "passcode_rejected": "La PS5 rechazó el código de acceso. Corrige los cuatro botones antes de volver a verificar.",
     "busy": "Hay otra sesión en curso. Ciérrala y espera unos segundos antes de verificar.",
     "no_session": "La PS5 no abrió la sesión. Revisa si hay un aviso pendiente en la pantalla de la consola.",
-    "no_answer": "La PS5 no respondió. Comprueba que esté encendida y que Uso a distancia esté habilitado.",
+    "no_answer": "La PS5 no respondió a la solicitud de sesión. Comprueba Uso a distancia en la consola. El emparejamiento sigue guardado.",
+    "request_rejected": "La PS5 rechazó la solicitud de sesión. Revisa el perfil y los avisos en la consola.",
+    "send_failed": "No se pudo enviar la solicitud. Comprueba la conexión con la PS5.",
+    "invalid_response": "La PS5 devolvió una respuesta que no se pudo leer. Vuelve a probar más tarde.",
+    "request_failed": "No se pudo iniciar la sesión. Revisa Uso a distancia en la PS5.",
     "not_allowed": "La PS5 rechazó la sesión de este perfil (0x80108b12). Comprueba el perfil en la consola.",
     "connect_failed": "No se pudo conectar con la PS5. Comprueba Uso a distancia en la consola.",
 }

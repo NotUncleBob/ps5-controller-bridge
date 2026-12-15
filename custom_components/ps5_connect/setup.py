@@ -17,7 +17,7 @@ def panel_ready(options: Mapping, *, paired: bool, library: Mapping | None) -> b
     profile = options.get("setup_rp_profile")
     if (type(route) is not bool or controller not in CONTROLLER_TYPES
             or not isinstance(switch, str) or (switch and not SWITCH_ENTITY.fullmatch(switch))
-            or not profile or profile != options.get("setup_rp_verified_profile")):
+            or not isinstance(profile, str) or not profile):
         return False
     if controller != "none" and not (
             options.get("setup_bt_controller") and options.get("setup_bt_verified") is True):

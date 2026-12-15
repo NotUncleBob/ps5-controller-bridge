@@ -10,6 +10,10 @@ PS5 Connect app. The executable is built in the app image from these sources
 and a pinned chiaki-ng source revision. No compiled binaries or console
 credentials are included in this repository.
 
+The local client also accepts an edited profile code on standard input when
+PS5 Connect sets RP_LOGIN_STDIN for a user-requested session test. It only
+uses the code if the console asks for it and saves it after acceptance.
+
 `ps5ctl/bt/` contains the Bluetooth session, radio recovery watchdog,
 controller model and record validation modules copied from
 `rp-ps5-homeassistant/rp_ps5/backend/ps5ctl/bt` at commit
