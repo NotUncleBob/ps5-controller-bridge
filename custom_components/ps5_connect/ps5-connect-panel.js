@@ -166,6 +166,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 #setup-summary{max-width:760px;margin-top:20px;border-color:#2b806e;background:#102c2e}
 #setup-summary .actions{justify-content:flex-end}
 .setup-card label{display:block;font-weight:700}
+.rp-profile-actions{flex-wrap:nowrap;justify-content:space-between;align-items:stretch}
+.rp-profile-actions button{min-width:0;white-space:normal;overflow-wrap:anywhere;min-height:44px}
 .setup-card select{display:block;width:100%;margin:10px 0;background:#101c31}
 .setup-card small{display:block;line-height:1.45}
 .setup-card input{display:block;width:100%;margin:10px 0;background:#101c31}
@@ -227,10 +229,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <div class="actions"><button id="save-equipment" type="button" class="primary" disabled>Guardar equipamiento</button></div><p id="equipment-notice" role="status"></p></section>
 <div class="setup-grid">
 <div id="profile-card" class="setup-card"><label for="setup-user">Perfil de la consola</label><select id="setup-user" aria-describedby="setup-user-help"><option value="">Elige un perfil</option></select><small id="setup-user-help">Selecciona un perfil. Se comprobará su activación y se registrará Uso a distancia antes de continuar.</small><details><summary>Si este perfil tiene código de acceso</summary><div class="actions"><button id="rp-code-profile" type="button">Introducir código con el mando</button></div><div id="rp-code-display-profile" class="code-preview" aria-live="polite"></div></details><div class="actions"><button id="prepare-user" type="button" class="primary" disabled>Continuar con este perfil</button></div><small id="prepare-user-status" role="status"></small></div>
-<div id="remote-play-card" class="setup-card"><h3>Uso a distancia</h3><small id="rp-help">Selecciona y verifica primero el perfil de la consola. Después registra Uso a distancia con un PIN de ocho dígitos.</small><div id="rp-manual-fields" hidden><label for="rp-profile">Nombre local del perfil</label><input id="rp-profile" type="text" maxlength="32" autocomplete="off"><label for="rp-account">ID de cuenta (base64)</label><input id="rp-account" type="text" autocomplete="off" spellcheck="false"></div><label for="rp-pin">PIN de Uso a distancia (ocho dígitos)</label><input id="rp-pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off"><div class="actions"><button id="rp-generate-pin" type="button">Generar PIN en la consola</button><button id="rp-code" type="button">Código de acceso del perfil</button></div><div id="rp-code-display" class="code-preview" aria-live="polite"></div><div class="actions"><button id="pair-remote-play" type="button" class="primary" disabled>Emparejar Uso a distancia</button><button id="verify-remote-play" type="button" hidden>Probar sesión</button><button id="continue-remote-play" type="button" class="primary" hidden>Usar este perfil</button></div><div id="rp-existing-wrap" hidden><label for="rp-existing">Perfiles locales ya emparejados</label><select id="rp-existing"></select><div class="actions"><button id="remove-remote-play" type="button" class="danger">Quitar perfil elegido</button></div></div><small id="rp-status" role="status"></small></div>
+<div id="remote-play-card" class="setup-card"><h3>Uso a distancia</h3><small id="rp-help">Selecciona y verifica primero el perfil de la consola. Después registra Uso a distancia con un PIN de ocho dígitos.</small><div id="rp-manual-fields" hidden><label for="rp-profile">Nombre local del perfil</label><input id="rp-profile" type="text" maxlength="32" autocomplete="off"><label for="rp-account">ID de cuenta (base64)</label><input id="rp-account" type="text" autocomplete="off" spellcheck="false"></div><label for="rp-pin">PIN de Uso a distancia (ocho dígitos)</label><input id="rp-pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off"><div class="actions"><button id="rp-generate-pin" type="button">Generar PIN en la consola</button><button id="rp-code" type="button">Código de acceso del perfil</button></div><div id="rp-code-display" class="code-preview" aria-live="polite"></div><div class="actions"><button id="pair-remote-play" type="button" class="primary" disabled>Emparejar Uso a distancia</button><button id="verify-remote-play" type="button" hidden>Probar sesión</button></div><div id="rp-existing-wrap" hidden><label for="rp-existing">Perfiles locales ya emparejados</label><select id="rp-existing"></select><div class="actions rp-profile-actions"><button id="remove-remote-play" type="button" class="danger">Quitar perfil elegido</button><button id="continue-remote-play" type="button" class="primary" hidden>Verificar y continuar</button></div></div><small id="rp-status" role="status"></small></div>
 <div id="application-card" class="setup-card"><label for="setup-title">Aplicación de liberación</label><select id="setup-title" aria-describedby="setup-title-help"><option value="">Elige una aplicación</option></select><small id="setup-title-help">Selecciona la aplicación que usarás para liberar la consola. El catálogo se lee desde PS5Upload.</small><div class="actions"><button id="save-title" type="button" class="primary" disabled>Continuar con esta aplicación</button></div><small id="save-title-status" role="status"></small></div>
 <div id="library-card" class="setup-card"><h3>Biblioteca</h3><p>Se revisará cada título mediante Uso a distancia. Este proceso puede tardar varios minutos.</p><p id="library-scan-progress" role="status">Preparando el escaneo…</p><div class="actions"><button id="retry-library-scan" type="button">Reintentar escaneo</button></div></div>
-<div id="controller-card" class="setup-card"><h3>Mando Bluetooth</h3><p>Elige la identidad guardada del mando que encenderá la consola. El mando físico debe estar apagado durante la verificación.</p><label for="setup-controller">Identidad del mando</label><select id="setup-controller"><option value="">Elige una identidad</option></select><div class="actions"><button id="open-verify-controller" type="button" class="primary" disabled>Verificar mando Bluetooth</button></div><small id="setup-controller-status" role="status"></small><div id="lab-import" hidden><label for="lab-controller">Identidad anterior en Home Assistant</label><select id="lab-controller"><option value="">Elige una identidad para importar</option></select><small>Se copiará y verificará. El original permanecerá en su ubicación.</small><div class="actions"><button id="import-lab-controller" type="button" disabled>Importar identidad anterior</button></div><small id="lab-import-status" role="status"></small></div></div>
+<div id="controller-card" class="setup-card"><h3>Mando Bluetooth</h3><div id="controller-usb" hidden><p id="usb-instructions"></p><p id="usb-status" role="status"></p><div class="actions"><button id="retry-usb" type="button">Reintentar detección USB</button></div></div><div id="controller-saved"><p>Elige la identidad guardada del mando que encenderá la consola. El mando físico debe estar apagado durante la verificación.</p><label for="setup-controller">Identidad del mando</label><select id="setup-controller"><option value="">Elige una identidad</option></select><div class="actions"><button id="open-verify-controller" type="button" class="primary" disabled>Verificar mando Bluetooth</button></div><small id="setup-controller-status" role="status"></small></div><div id="lab-import" hidden><label for="lab-controller">Identidad anterior en Home Assistant</label><select id="lab-controller"><option value="">Elige una identidad para importar</option></select><small>Se copiará y verificará. El original permanecerá en su ubicación.</small><div class="actions"><button id="import-lab-controller" type="button" disabled>Importar identidad anterior</button></div><small id="lab-import-status" role="status"></small></div><div id="controller-alternative" hidden><small id="controller-alternative-help"></small><div class="actions"><button type="button" id="defer-controller">Continuar sin encendido Bluetooth</button></div></div></div>
 <div id="switch-card" class="setup-card"><label for="setup-switch">Enchufe de alimentación</label><select id="setup-switch" aria-describedby="setup-switch-help"><option value="">Sin enchufe</option></select><small id="setup-switch-help">Los interruptores de Home Assistant se cargan al abrir esta pantalla.</small><small id="setup-switch-count"></small><div class="actions"><button id="save-switch" type="button" class="primary" disabled>Guardar elección de enchufe</button></div><small id="save-switch-status" role="status"></small></div>
 </div>
 <section id="setup-summary" class="setup-card" hidden><h3 id="setup-success-title">Configuración lista</h3><p>Apaga la consola y espera a que termine. Después pulsa Encender para probar la configuración completa.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
@@ -302,6 +304,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         return this.verifyExistingRemotePlay(this.remotePlayProfile,this.q("#rp-status"));
     };
     this.q("#continue-remote-play").onclick = () => this.continueRemotePlay();
+    this.q("#rp-existing").onchange = () => this.validateRemotePlay();
     this.q("#remove-remote-play").onclick = () => this.confirmRemoveRemotePlay();
     this.q("#cancel-remove-rp").onclick = () => this.q("#remove-rp-dialog").close();
     this.q("#confirm-remove-rp").onclick = () => this.removeRemotePlay();
@@ -312,6 +315,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#save-title").onclick = () => this.saveTitle();
     this.q("#retry-library-scan").onclick = () => this.startLibraryScan(true);
     this.q("#setup-controller").onchange = () => this.renderSetupController();
+    this.q("#retry-usb").onclick = () => this.checkControllerUSB();
+    this.q("#defer-controller").onclick = () => this.deferController();
     this.q("#lab-controller").onchange = () => this.renderSetupController();
     this.q("#import-lab-controller").onclick = () => this.importLabController();
     this.q("#open-verify-controller").onclick = () => this.confirmVerifyController();
@@ -456,7 +461,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.renderSetupSteps();
     const focus={equipment:"#equipment-jailbreak",profile:"#setup-user",
       rp:this.remotePlayComplete()?"#continue-remote-play":"#rp-pin",
-      application:"#setup-title",library:"#library-scan-progress",controller:"#setup-controller",
+      application:"#setup-title",library:"#library-scan-progress",
+      controller:this.q("#controller-usb").hidden?"#setup-controller":"#retry-usb",
       switch:"#setup-switch",summary:"#setup-summary h3"};
     const target=this.q(focus[step]);
     if(step==="summary"||step==="library")target.tabIndex=-1;
@@ -793,12 +799,14 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#rp-generate-pin").hidden=current||route!==true;
     this.q("#rp-code").disabled=!!this.rpChecking||!!this.rpPairing;
     this.q("#continue-remote-play").hidden=!current;
-    this.q("#continue-remote-play").disabled=!current||!!this.rpChecking||!!this.rpPairing||
-      !this.ha?.user?.is_admin;
+    const selected=this.q("#rp-existing");
+    selected.disabled=!!this.rpChecking||!!this.rpPairing;
+    this.q("#continue-remote-play").disabled=!current||selected.disabled||
+      selected.value!==this.remotePlayProfile||!this.ha?.user?.is_admin;
     const test=this.q("#verify-remote-play");
     test.hidden=!current;
     test.disabled=this.q("#continue-remote-play").disabled;
-    test.classList.toggle("loading",!!this.rpChecking);
+    test.classList.toggle("loading",!!this.rpTestingSession);
     this.q("#remove-remote-play").disabled=!!this.rpChecking||!!this.rpPairing;
     this.q("#pair-remote-play").disabled=!this.ha?.user?.is_admin||
       this.remotePlayAvailable!==true||(!verified&&!manual)||
@@ -818,7 +826,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   }
   async verifyExistingRemotePlay(profile,status){
     if(!this.ha?.user?.is_admin||!profile||this.rpChecking)return false;
-    this.rpChecking=true;this.validateRemotePlay();
+    this.rpChecking=true;this.rpTestingSession=true;this.validateRemotePlay();
     status.textContent="Comprobando la sesión de Uso a distancia sin pulsar botones…";
     const languages={es:"spa",en:"eng",de:"deu",fr:"fra",it:"ita",nl:"nld"};
     const language=languages[(this.ha?.language||"en").split("-")[0]]||"eng";
@@ -844,12 +852,33 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         "No se pudo comprobar la sesión. El perfil sigue emparejado. Revisa la consola y vuelve a verificar.";
       this.renderSetupSteps();this.renderSetupDiagnostics();
       return false;
-    }finally{this.rpChecking=false;this.validateRemotePlay();}
+    }finally{this.rpChecking=false;this.rpTestingSession=false;this.validateRemotePlay();}
   }
-  continueRemotePlay(){
+  async continueRemotePlay(){
     this.validateRemotePlay();
-    if(!this.remotePlayComplete()||this.q("#continue-remote-play").disabled)return;
-    this.showSetupStep(this.suggestedSetupStep());
+    const button=this.q("#continue-remote-play"),status=this.q("#rp-status");
+    if(!this.remotePlayComplete()||button.disabled)return;
+    const profile=this.remotePlayProfile;
+    this.rpChecking=true;this.validateRemotePlay();button.classList.add("loading");
+    status.textContent="Comprobando el emparejamiento guardado…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","setup_status",
+        {entry_id:this.cfg.entry},undefined,true,true);
+      const saved=this.serviceResult(answer);
+      if(!saved?.remote_play_ready||saved.remote_play_profile!==profile||
+        saved.has_jailbreak!==this.equipmentStored.has_jailbreak||
+        (saved.has_jailbreak&&saved.uid!==this.setupStored.uid)||
+        !this.remotePlayComplete()||this.remotePlayProfile!==profile){
+        status.textContent="El emparejamiento ya no coincide. Pulsa Actualizar datos y revisa el perfil.";
+        return;
+      }
+      status.textContent="Emparejamiento confirmado.";
+      this.showSetupStep(this.suggestedSetupStep());
+    }catch{
+      status.textContent="No se pudo comprobar el emparejamiento guardado. Vuelve a intentarlo.";
+    }finally{
+      this.rpChecking=false;button.classList.remove("loading");this.validateRemotePlay();
+    }
   }
   renderRemotePlayProfiles(){
     const select=this.q("#rp-existing"),previous=select.value;
@@ -915,7 +944,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     status.textContent="Solicitando PIN a la consola…";
     try{
       const answer=await this.ha.callService("ps5_connect","generate_pin",
-        {entry_id:this.cfg.entry},undefined,true,true);
+        {entry_id:this.cfg.entry,check_account:true},undefined,true,true);
       let result=this.serviceResult(answer);
       for(let attempt=0;attempt<10&&!/^[0-9]{8}$/.test(result?.pin||"");attempt++){
         if(["failed","timeout"].includes(result?.state))
@@ -923,10 +952,15 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         status.textContent="Esperando el PIN de la consola…";
         await new Promise(resolve=>setTimeout(resolve,1500));
         const poll=await this.ha.callService("ps5_connect","pin_status",
-          {entry_id:this.cfg.entry},undefined,true,true);
+          {entry_id:this.cfg.entry,check_account:true},undefined,true,true);
         result=this.serviceResult(poll);
       }
       if(!/^[0-9]{8}$/.test(result?.pin||""))throw new Error("PIN no disponible");
+      if(result.account_matches===false){
+        this.q("#rp-pin").value="";
+        status.textContent="PS5Upload indica otra cuenta para este PIN. Abre el perfil elegido en la PS5 y genera un PIN nuevo.";
+        return false;
+      }
       this.q("#rp-pin").value=result.pin;
       status.textContent=output?"PIN recibido. Registrando Uso a distancia…":
         "PIN recibido. Comprueba el código de acceso y empareja Uso a distancia.";
@@ -983,6 +1017,47 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#remove-rp-status").textContent="";
     this.q("#remove-rp-dialog").showModal();
   }
+  async checkControllerUSB(){
+    const kind=this.equipmentStored?.controller_type;
+    if(!this.setupActive||this.setupStep!=="controller"||this.q("#controller-usb").hidden||
+       !this.ha?.user?.is_admin||this.usbChecking||document.hidden)return;
+    const button=this.q("#retry-usb"),status=this.q("#usb-status");
+    this.usbChecking=true;button.disabled=true;
+    try{
+      const answer=await this.ha.callService("ps5_connect","controller_usb_status",
+        {entry_id:this.cfg.entry},undefined,true,true);
+      if(kind!==this.equipmentStored?.controller_type||this.setupStep!=="controller")return;
+      const result=this.serviceResult(answer);
+      if(!result?.available||!Array.isArray(result.models))throw new Error("USB unavailable");
+      const matches=result.models.filter(model=>model===kind);
+      const model=kind==="dualsense"?"DualSense":"DualShock 4";
+      status.textContent=matches.length>1?"Hay varios mandos del mismo modelo. Deja solo uno conectado.":
+        matches.length===1?model+" detectado por USB. Para verificar Bluetooth necesitas un registro guardado de este mando.":
+        result.models.length?"El mando conectado es de otro modelo. Revisa la elección en Equipamiento.":
+        "Esperando el "+model+"…";
+    }catch{
+      status.textContent="No se puede consultar el USB de Home Assistant. Revisa la conexión y vuelve a intentarlo.";
+    }finally{
+      this.usbChecking=false;button.disabled=false;
+    }
+  }
+  async deferController(){
+    const button=this.q("#defer-controller");
+    if(button.disabled||!this.ha?.user?.is_admin||this.setupStep!=="controller")return;
+    const has_jailbreak=this.equipmentStored.has_jailbreak;
+    button.disabled=true;
+    try{
+      const answer=await this.ha.callService("ps5_connect","save_equipment",
+        {entry_id:this.cfg.entry,has_jailbreak,controller_type:"none"},undefined,true,true);
+      const saved=this.serviceResult(answer);
+      if(saved?.controller_type!=="none"||saved.has_jailbreak!==has_jailbreak)throw new Error();
+      this.equipmentStored={has_jailbreak,controller_type:"none"};
+      this.controllerName="";this.controllerVerified=false;this.bluetoothStartAvailable=false;
+      this.renderEquipment();this.showSetupStep(this.suggestedSetupStep());
+    }catch{
+      this.q("#controller-alternative-help").textContent="No se pudo guardar la elección. Vuelve a intentarlo.";
+    }finally{button.disabled=false;}
+  }
   renderSetupController(){
     const select=this.q("#setup-controller"),previous=select.value||this.controllerName||"";
     const kind=this.equipmentStored?.controller_type;
@@ -990,19 +1065,18 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       (kind==="existing"||row.type===kind));
     select.replaceChildren();
     const empty=document.createElement("option");empty.value="";
-    empty.textContent=rows.length?"Elige una identidad":"No hay identidades compatibles con registro";
+    empty.textContent="Elige una identidad";
     select.append(empty);
     for(const row of rows){
       const option=document.createElement("option");option.value=row.name;
       option.textContent=row.name+" · "+(row.type==="dualsense"?"DualSense":"DualShock 4");
       select.append(option);
     }
-    select.value=rows.some(row=>row.name===previous)?previous:"";
+    select.value=rows.some(row=>row.name===previous)?previous:rows.length===1?rows[0].name:"";
     this.q("#open-verify-controller").disabled=!this.ha?.user?.is_admin||
       !this.bluetoothAvailable||!select.value||!!this.controllerVerifying;
     this.q("#setup-controller-status").textContent=this.controllerVerified&&
-      this.controllerName===select.value?"Identidad verificada: "+this.controllerName:
-      !rows.length?"Prepara una identidad compatible con el mando elegido y su registro de consola.":"";
+      this.controllerName===select.value?"Identidad verificada: "+this.controllerName:"";
     const lab=this.q("#lab-controller"),previousLab=lab.value;
     const names=new Set((this.controllerProfiles||[]).map(row=>row.name));
     const candidates=(this.labControllerProfiles||[]).filter(row=>
@@ -1018,6 +1092,21 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     lab.value=candidates.some(row=>row.name===previousLab)?previousLab:"";
     this.q("#lab-import").hidden=!candidates.length;
     this.q("#import-lab-controller").disabled=!lab.value||!!this.labImporting;
+    const usb=!rows.length&&["dualshock4","dualsense"].includes(kind);
+    this.q("#controller-saved").hidden=!rows.length;
+    this.q("#controller-usb").hidden=!usb;
+    this.q("#controller-alternative").hidden=rows.length>0||kind==="none";
+    this.q("#controller-alternative-help").textContent=candidates.length?
+      "Puedes importar un registro de PS5 Control o configurar el encendido Bluetooth más adelante.":
+      "No hay registros Bluetooth guardados. Puedes configurar el encendido más adelante desde Equipamiento.";
+    if(usb){
+      const model=kind==="dualsense"?"DualSense":"DualShock 4";
+      this.q("#usb-instructions").textContent="Conecta tu "+model+
+        ", ya emparejado con la PS5, al equipo donde corre Home Assistant con un cable USB de datos.";
+      if(this.usbKind!==kind)this.q("#usb-status").textContent="Buscando el "+model+"…";
+      this.usbKind=kind;
+      void this.checkControllerUSB();
+    }
   }
   async importLabController(){
     const name=this.q("#lab-controller").value;
@@ -1497,6 +1586,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.q("#cancel-restore-setup").disabled=false;}
   }
   connectedCallback(){
+    if(!this.usbTimer)this.usbTimer=setInterval(()=>this.checkControllerUSB(),3000);
     if(!this.profileTimer)this.profileTimer=setInterval(()=>this.tickPin(),1000);
     if(!this.powerTimer)this.powerTimer=setInterval(()=>{
       if(this.setupActive&&this.setupStep==="summary"&&!document.hidden)
@@ -1504,6 +1594,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     },5000);
   }
   disconnectedCallback(){
+    clearInterval(this.usbTimer);this.usbTimer=null;
     clearInterval(this.profileTimer);this.profileTimer=null;
     clearInterval(this.powerTimer);this.powerTimer=null;
     void this.closeLivePad();
@@ -2072,4 +2163,14 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   }
   getCardSize(){return 14}
 }
-if(!customElements.get("ps5-connect-panel"))customElements.define("ps5-connect-panel",PS5ConnectPanel);
+// A new module URL alone cannot replace a custom element in an open HA app.
+// Keep the unversioned tag available for older dashboard registrations.
+const panelVersion = new URL(import.meta.url).searchParams.get("v");
+const legacyTag = "ps5-connect-panel";
+if (panelVersion && /^\d+\.\d+\.\d+$/.test(panelVersion)) {
+  const tag = legacyTag + "-v" + panelVersion.replaceAll(".", "-");
+  if (!customElements.get(tag)) customElements.define(tag, PS5ConnectPanel);
+}
+if (!customElements.get(legacyTag)) {
+  customElements.define(legacyTag, class extends PS5ConnectPanel {});
+}

@@ -12,8 +12,10 @@ from .ava_wire import address
 
 PATH = "ps5-connect-dashboard"
 MODULE = "/ps5-connect-static/ps5-connect-panel.js"
-PANEL_VERSION = "0.3.15"
+PANEL_VERSION = "0.3.16"
 PANEL_URL = f"{MODULE}?v={PANEL_VERSION}"
+# Custom elements stay registered for the lifetime of the HA frontend.
+PANEL_NAME = "ps5-connect-panel-v" + PANEL_VERSION.replace(".", "-")
 
 
 async def register_assets(hass):
@@ -65,7 +67,7 @@ def schedule_panel(hass, entry):
             return
         await panel_custom.async_register_panel(
             hass, frontend_url_path=path,
-            webcomponent_name="ps5-connect-panel",
+            webcomponent_name=PANEL_NAME,
             sidebar_title="PS5 Connect" if primary
             else f"PS5 Connect · {entry.title}",
             sidebar_icon="mdi:controller-classic", module_url=PANEL_URL,

@@ -4,9 +4,35 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
+from pathlib import Path
 
 SWITCH_ENTITY = re.compile(r"switch\.[a-z0-9_]+\Z")
 CONTROLLER_TYPES = frozenset({"dualshock4", "dualsense", "existing", "none"})
+USB_MODELS = {"05c4": "dualshock4", "09cc": "dualshock4", "0ce6": "dualsense"}
+
+
+def controller_usb_status(root: Path = Path("/sys/bus/usb/devices")) -> dict:
+    """Observe hotplug via Linux USB product IDs. Never open a HID device."""
+    try:
+        devices = list(root.iterdir())
+    except OSError:
+        return {"available": False, "models": []}
+    models = []
+    readable = False
+    for device in devices:
+        if ":" in device.name:  # Skip interfaces of composite devices.
+            continue
+        try:
+            vendor = (device / "idVendor").read_text(encoding="ascii").strip().lower()
+            readable = True
+            if vendor != "054c":
+                continue
+            product = (device / "idProduct").read_text(encoding="ascii").strip().lower()
+        except (OSError, UnicodeError):
+            continue  # Removal during enumeration is normal.
+        if product in USB_MODELS:
+            models.append(USB_MODELS[product])
+    return {"available": readable, "models": sorted(models)}
 
 
 def panel_ready(options: Mapping, *, paired: bool, library: Mapping | None) -> bool:

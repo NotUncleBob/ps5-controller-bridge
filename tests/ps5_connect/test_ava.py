@@ -20,7 +20,7 @@ from connect_under_test.ava_wire import (
     APP_ROOTS, END, MAX_COVER_OFFSET, Reader, RpcError, Session, blob, header,
 )
 from connect_under_test.catalog import retain_titles
-from connect_under_test.profiles import account_forms, activate_user, prepare_user, profile_users
+from connect_under_test.profiles import account_forms, activate_user, prepare_user, profile_users, read_pin_status
 
 
 class CatalogSession:
@@ -100,6 +100,17 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProfileTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pin_account_uses_selected_profile_and_preserves_byte_order(self):
+        engine = AsyncMock()
+        engine.profile_info.return_value = {"ok": True, "users": [{"uid": 7, "username": "Alex"}],
+            "slots": [{"slot": 1, "name": "Alex", "id": "0x0807060504030201", "activated": True}]}
+        for value, expected in (("AQIDBAUGBwg=", True), ("CAcGBQQDAgE=", False), ("", None)):
+            engine.pin_status.return_value = {"state": "waiting", "account_id": value}
+            result = await read_pin_status(engine, uid=7)
+            self.assertIs(result["account_matches"], expected)
+            self.assertNotIn("account_id", result)
+        self.assertNotIn("account_matches", await read_pin_status(engine))
+
     def test_account_id_keeps_all_64_bits_in_little_endian(self):
         value = "0xf123456789abcdef"
         expected = base64.b64encode(int(value, 16).to_bytes(8, "little")).decode()

@@ -300,12 +300,25 @@ remove_remote_play:
 wake_from_rest:
   name: Wake from rest mode
   description: Send one authenticated Remote Play wake request and verify that the paired console turns on. A fully powered-off console needs Bluetooth. Administrator only.
+controller_usb_status:
+  name: Detect USB controllers
+  description: Check for wired DualShock 4 and DualSense controllers on the Home Assistant host. Administrator only.
 generate_pin:
   name: Generate Remote Play PIN
   description: Ask the console to create a pairing PIN. Administrator only.
+  fields:
+    check_account:
+      description: Compare the PIN account reported by PS5Upload with the selected profile.
+      selector:
+        boolean:
 pin_status:
   name: Remote Play PIN status
   description: Read the PIN state and remaining seconds. Administrator only.
+  fields:
+    check_account:
+      description: Compare the reported account with the selected profile when available.
+      selector:
+        boolean:
 operations:
   name: Available operations
   description: List supported AVA1 operations.

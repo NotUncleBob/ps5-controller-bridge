@@ -138,8 +138,23 @@ def validate_pin_status(value):
             "seconds_left": max(0, seconds), "err": value.get("err", "")}
 
 
-async def generate_pin(engine):
+async def read_pin_status(engine, *, uid=None):
+    """Compare PS5Upload's PIN account with the selected profile without exposing either ID."""
+    raw = await engine.pin_status()
+    result = validate_pin_status(raw)
+    if uid is not None:
+        result["account_matches"] = None
+        reported = raw.get("account_id")
+        if isinstance(reported, str) and reported:
+            users = profile_users(await engine.profile_info())
+            matches = [user for user in users if user["uid"] == uid]
+            if len(matches) == 1 and matches[0]["account_id_b64"]:
+                result["account_matches"] = reported == matches[0]["account_id_b64"]
+    return result
+
+
+async def generate_pin(engine, *, uid=None):
     result = await engine.request_pin()
     if not isinstance(result, dict) or result.get("ok") is not True:
         raise EngineError("The console refused the Remote Play PIN request")
-    return validate_pin_status(await engine.pin_status())
+    return await read_pin_status(engine, uid=uid)

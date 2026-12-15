@@ -1,10 +1,30 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-let Panel;
+const elements = new Map();
 global.HTMLElement = class {};
-global.customElements = {get() {}, define(name, component) { Panel = component; }};
+global.customElements = {
+  get(name) { return elements.get(name); },
+  define(name, component) {
+    assert(!elements.has(name));
+    assert(![...elements.values()].includes(component));
+    elements.set(name, component);
+  }
+};
 require("../../custom_components/ps5_connect/ps5-connect-panel.js");
+const Panel = elements.get("ps5-connect-panel");
+
+test("an open HA frontend loads the new wizard alongside previous registrations", async () => {
+  const {version} = require("../../custom_components/ps5_connect/manifest.json");
+  const path = "../../custom_components/ps5_connect/ps5-connect-panel.js";
+  await import(path + "?v=0.3.15");
+  const previous = elements.get("ps5-connect-panel-v0-3-15");
+  await import(path + "?v=" + version);
+  const current = elements.get("ps5-connect-panel-v" + version.replaceAll(".", "-"));
+  assert.equal(elements.get("ps5-connect-panel"), Panel);
+  assert(previous && current && current !== previous);
+  assert.equal(typeof current.prototype.continueRemotePlay, "function");
+});
 
 function wizard(route = true) {
   const fields = new Map();
@@ -16,11 +36,12 @@ function wizard(route = true) {
     setupStep: "rp", renderSetupDiagnostics() {}, renderSetupSteps() {},
     renderRemotePlayProfiles() {}, showSetupStep(step) { this.setupStep = step; },
     q(id) {
-      if (!fields.has(id)) fields.set(id, {value: "", classList: {toggle() {}}});
+      if (!fields.has(id)) fields.set(id, {value: "", classList: {toggle() {}, add() {}, remove() {}}});
       return fields.get(id);
     }
   });
   panel.q("#rp-profile").value = "player";
+  panel.q("#rp-existing").value = "user_7";
   panel.q("#rp-account").value = user.account_id_b64;
   panel.q("#rp-pin").value = "12345678";
   return panel;
@@ -49,6 +70,8 @@ test("optional session failure leaves the paired profile usable", async () => {
   const requests = [];
   panel.ha.callService = async (_, service, data) => {
     requests.push({service, data});
+    if (service === "setup_status") return {response: {remote_play_ready: true,
+      remote_play_profile: "user_7", has_jailbreak: true, uid: 7}};
     throw new Error("Uso a distancia: sin respuesta");
   };
   const status = panel.q("#rp-status");
@@ -57,16 +80,75 @@ test("optional session failure leaves the paired profile usable", async () => {
   assert.equal(panel.setupStep, "rp");
   await panel.continueRemotePlay();
   assert.equal(panel.setupStep, "application");
-  assert.equal(requests.length, 1);
+  assert.deepEqual(requests.map(r => r.service), ["verify_remote_play", "setup_status"]);
   assert.equal(requests[0].service, "verify_remote_play");
   assert.equal(requests[0].data.passcode, "0123");
   assert.equal("pin" in requests[0].data, false);
 });
 
-test("a different saved profile cannot advance the wizard", () => {
+test("a different saved profile cannot advance the wizard", async () => {
   const panel = wizard();
   Object.assign(panel, {remotePlayReady: true, remotePlayProfile: "user_8"});
-  panel.continueRemotePlay();
+  await panel.continueRemotePlay();
   assert.equal(panel.q("#continue-remote-play").disabled, true);
   assert.equal(panel.suggestedSetupStep(), "rp");
+});
+
+test("a changed pairing is detected before continuing", async () => {
+  const panel = wizard();
+  Object.assign(panel, {remotePlayReady: true, remotePlayProfile: "user_7"});
+  panel.ha.callService = async () => ({response: {remote_play_ready: false}});
+  await panel.continueRemotePlay();
+  assert.match(panel.q("#rp-status").textContent, /Actualizar datos/);
+  assert.equal(panel.setupStep, "rp");
+  assert.equal(panel.q("#continue-remote-play").disabled, false);
+});
+
+test("a generated PIN for a different account is not used", async () => {
+  const panel = wizard();
+  panel.online = true;
+  panel.ha.callService = async (_, service, data) => {
+    assert.equal(service, "generate_pin");
+    assert.equal(data.check_account, true);
+    return {response: {pin: "12345678", account_matches: false}};
+  };
+  assert.equal(await panel.generateSetupPin(), false);
+  assert.equal(panel.q("#rp-pin").value, "");
+  assert.match(panel.q("#rp-status").textContent, /otra cuenta/);
+});
+
+test("USB step waits for the configured model and preserves saved Bluetooth verification", async () => {
+  global.document = {createElement: () => ({}), hidden: false};
+  const panel = wizard();
+  panel.setupActive = true;
+  panel.setupStep = "controller";
+  panel.equipmentStored.controller_type = "dualshock4";
+  for (const id of ["#setup-controller", "#lab-controller"]) {
+    Object.assign(panel.q(id), {append() {}, replaceChildren() {}});
+  }
+  const loads = [];
+  let models = [];
+  panel.ha.callService = async (_, service) => {
+    loads.push(service);
+    return {response: {available: true, models}};
+  };
+  panel.renderSetupController();
+  await new Promise(setImmediate);
+  assert.equal(panel.q("#controller-saved").hidden, true);
+  assert.equal(panel.q("#controller-usb").hidden, false);
+  assert.match(panel.q("#usb-instructions").textContent, /DualShock 4.*USB/);
+  assert.match(panel.q("#usb-status").textContent, /Esperando/);
+  models = ["dualsense"];
+  await panel.checkControllerUSB();
+  assert.match(panel.q("#usb-status").textContent, /otro modelo/);
+  models = ["dualshock4"];
+  await panel.checkControllerUSB();
+  assert.match(panel.q("#usb-status").textContent, /detectado/);
+  assert.equal(panel.controllerComplete(), false);
+  panel.controllerProfiles = [{name: "pad", type: "dualshock4", has_record: true, format: "bridge"}];
+  panel.renderSetupController();
+  await panel.checkControllerUSB();
+  assert.equal(panel.q("#controller-saved").hidden, false);
+  assert.equal(panel.q("#controller-usb").hidden, true);
+  assert.deepEqual(loads, Array(3).fill("controller_usb_status"));
 });

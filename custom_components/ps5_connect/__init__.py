@@ -21,10 +21,10 @@ from .catalog import retain_titles
 from .covers import fetch_icon, missing_icons, save_icon
 from .dashboard import register_assets, schedule_panel
 from .host_client import HostConsoleMismatch, HostError, archive_controller, bluetooth_status, check_controller_backups, close_bluetooth_live, controller_profiles, import_lab_controller, lab_controller_profiles, open_bluetooth_live, open_scanned_title, pair_remote_play, press_bluetooth_live, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_bluetooth, start_slow_scan, verify_bluetooth, verify_remote_play, wake_from_rest
-from .profiles import activate_user, generate_pin, prepare_user, profile_users, users_with_avatars, validate_pin_status
+from .profiles import activate_user, generate_pin, prepare_user, profile_users, users_with_avatars, read_pin_status
 from .release_status import ReleaseStatus
 from .ps5upload_start import start_ps5upload
-from .setup import setup_status, validate_equipment, validate_setup, validate_switch_choice, validate_title_choice, validate_user_choice, verified_catalog_titles
+from .setup import controller_usb_status, setup_status, validate_equipment, validate_setup, validate_switch_choice, validate_title_choice, validate_user_choice, verified_catalog_titles
 from .setup_backup import attach_remote_play_backup, load_backup_bundle, reset_values, save_verified_backup
 from .slow_catalog import from_remote_play
 
@@ -153,6 +153,8 @@ async def async_setup(hass, config):
         coordinator = entry.runtime_data
         engine = coordinator.engine
         name = call.service
+        if name == "controller_usb_status":
+            return await hass.async_add_executor_job(controller_usb_status)
         if name in ("reset_setup", "restore_setup", "archive_controller", "import_lab_controller",
                     "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest",
                     "bluetooth_status", "verify_bluetooth", "start_bluetooth",
@@ -568,10 +570,10 @@ async def async_setup(hass, config):
                 if entry.options.get("setup_has_jailbreak") is False:
                     await coordinator.async_request_refresh()
                 return removed
-            if name == "generate_pin":
-                return await generate_pin(engine)
-            if name == "pin_status":
-                return validate_pin_status(await engine.pin_status())
+            if name in ("generate_pin", "pin_status"):
+                uid = entry.options.get("setup_uid") if call.data.get("check_account") else None
+                action = generate_pin if name == "generate_pin" else read_pin_status
+                return await action(engine, uid=uid)
             if name == "check_direct":
                 if engine is None:
                     return {"reachable": False, "version": None, "needs_pairing": True}
@@ -716,10 +718,12 @@ async def async_setup(hass, config):
 
     names = ("check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status",
-             "launch", "stop", "suspend", "resume", "power", "import_lab_controller")
+             "launch", "stop", "suspend", "resume", "power", "import_lab_controller", "controller_usb_status")
     required_response = {"check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status"}
     admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
+    required_response.add("controller_usb_status")
+    admin.add("controller_usb_status")
     for name in names:
         fields = {vol.Optional("entry_id"): str}
         if name == "operations":
@@ -757,6 +761,8 @@ async def async_setup(hass, config):
             fields[vol.Optional("switch_entity_id", default="")] = str
         elif name == "save_title":
             fields[vol.Required("title_id")] = vol.All(str, vol.Length(min=1))
+        elif name in ("generate_pin", "pin_status"):
+            fields[vol.Optional("check_account", default=False)] = bool
         elif name == "pair_remote_play":
             fields[vol.Optional("profile")] = str
             fields[vol.Optional("account_id_b64")] = str

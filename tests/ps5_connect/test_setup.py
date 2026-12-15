@@ -3,6 +3,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import MagicMock
 
 
 SOURCE = Path(__file__).resolve().parents[2] / "custom_components" / "ps5_connect" / "setup.py"
@@ -12,6 +13,25 @@ spec.loader.exec_module(setup)
 
 
 class SetupTests(unittest.TestCase):
+    def test_usb_hotplug_uses_product_ids_and_ignores_other_devices(self):
+        def device(vendor, product):
+            node = MagicMock()
+            node.name = "1-2"
+            node.__truediv__.side_effect = lambda key: MagicMock(
+                read_text=MagicMock(return_value={"idVendor": vendor, "idProduct": product}[key]))
+            return node
+
+        root = MagicMock()
+        hub = device("1d6b", "0002")
+        root.iterdir.return_value = [hub, device("1234", "09cc")]
+        self.assertEqual(setup.controller_usb_status(root), {"available": True, "models": []})
+        root.iterdir.return_value = [hub, device("054C", "09CC"), device("054c", "05c4"),
+                                     device("054c", "0ce6")]
+        self.assertEqual(setup.controller_usb_status(root)["models"],
+                         ["dualsense", "dualshock4", "dualshock4"])
+        root.iterdir.side_effect = PermissionError()
+        self.assertFalse(setup.controller_usb_status(root)["available"])
+
     def setUp(self):
         self.users = [{
             "uid": 7, "name": "Player", "slot": 2, "activated": True,
