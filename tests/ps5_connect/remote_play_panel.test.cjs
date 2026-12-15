@@ -47,6 +47,43 @@ function wizard(route = true) {
   return panel;
 }
 
+test("the app picker prioritizes only installed exact matches and retains the chosen ID", async () => {
+  const panel = wizard();
+  panel.validateSetup = () => {};
+  panel.renderSetup = () => panel.renderSelectedTitle();
+  panel.cover = (id, name) => ({id, name});
+  panel.titleDetails = title => title.title_name;
+  const trigger = panel.q("#setup-title");
+  trigger.replaceChildren = (...items) => { trigger.items = items; };
+  panel.setupChoice.title_id = "PPSA99991";
+  panel.setupLoaded = true;
+  panel.catalogRequestId = 0;
+  let titles = [
+    {title_name: "YouTube Max’d", title_id: "PPSA99991"},
+    {title_name: "Y2JB", title_id: "PPSA00002"},
+    {title_name: "Apple", title_id: "PPSA00003"},
+    {title_name: "YouTube", title_id: "PPSA01650"},
+    {title_name: "WebKit AutoLoader", title_id: "PPSA00005"},
+    {title_name: "WOKOB", title_id: "PPSA00006"},
+    {title_name: "WebKit-AutoLoader", title_id: "PPSA00008"},
+    {title_name: "WebKit AutoLoader", title_id: "PPSA00007", system: true},
+    {title_name: "YouTube", title_id: "PSUP00001"}
+  ];
+  panel.ha.callService = async () => ({response: {titles, incomplete: false, registered_unavailable: false}});
+  await panel.loadCatalog();
+  assert.deepEqual(panel.setupTitles.map(t => t.title_name),
+    ["WebKit AutoLoader", "WOKOB", "YouTube", "Y2JB", "Apple", "WebKit-AutoLoader", "YouTube Max’d"]);
+  assert.equal(trigger.value, "PPSA99991");
+  assert.equal(trigger.items[0].id, "PPSA99991");
+  titles = titles.filter(t => ["Apple", "YouTube", "YouTube Max’d"].includes(t.title_name));
+  await panel.loadCatalog(true);
+  assert.deepEqual(panel.setupTitles.map(t => t.title_name), ["YouTube", "Apple", "YouTube Max’d"]);
+  assert.equal(trigger.value, "PPSA99991");
+  titles = titles.filter(t => t.title_name !== "YouTube");
+  await panel.loadCatalog(true);
+  assert.deepEqual(panel.setupTitles.map(t => t.title_name), ["Apple", "YouTube Max’d"]);
+});
+
 function dashboardWizard() {
   const p = wizard();
   const dashboard = {path: "dashboard-ps5-connect", title: "PS5 Connect",

@@ -1,5 +1,11 @@
 // Same-origin thumbnail cache. Keep decoded covers small enough for mobile browsers.
 const COVER_TTL = 90 * 86400000;
+const APP_PRIORITY = ["webkit autoloader","wokob","youtube","y2jb"];
+function appRank(name){
+  const key=(name||"").trim().toLowerCase();
+  const index=APP_PRIORITY.indexOf(key);
+  return index<0?APP_PRIORITY.length:index;
+}
 // Treat separators in HA entity IDs like spaces, without matching "display".
 const PS5_SWITCH = /(?:^|[^\p{L}\p{N}])(?:ps[\s_.-]*5(?:[\s_.-]*(?:pro|slim))?|pl[ae]y(?:[\s_.-]*station)?(?:[\s_.-]*5)?)(?![\p{L}\p{N}])/iu;
 const artwork = new Map();
@@ -174,6 +180,24 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 .rp-profile-actions{flex-wrap:nowrap;justify-content:space-between;align-items:stretch}
 .rp-profile-actions button{min-width:0;white-space:normal;overflow-wrap:anywhere;min-height:44px}
 .setup-card select{display:block;width:100%;margin:10px 0;background:#101c31}
+#setup-title,.app-option{display:flex;align-items:center;gap:12px;width:100%;text-align:left;min-height:54px}
+#setup-title{background:#101c31;margin:10px 0;padding:10px 12px;font-size:16px;font-weight:500}
+#setup-title::after{content:"";width:8px;height:8px;border:solid #a2d4ff;border-width:0 2px 2px 0;transform:rotate(45deg);margin:-4px 5px 0 auto;flex:none}
+#title-picker{padding:0;width:min(510px,94vw);max-height:85dvh;overflow:hidden;background:#111f37}
+#title-picker[open]{display:flex;flex-direction:column}
+#title-picker header{padding:16px 16px 12px;flex:none;border-bottom:1px solid #344662}
+#title-picker h2{margin:0;font-size:20px}
+#close-title-picker{min-height:44px;padding:8px 14px}
+#title-search{width:100%;margin:0;font-size:16px}
+#title-options{overflow:auto;overscroll-behavior:contain;padding:8px;min-height:0}
+.app-option{background:transparent;border:1px solid transparent;padding:9px 10px;font-size:15px}
+.app-option:hover{background:#1c2b45}
+.app-option[aria-pressed=true]{background:#193959;border-color:#599dd5}
+.app-option[aria-pressed=true]::after{content:"✓";font-size:20px;margin-left:auto;color:#a2d4ff}
+.app-details{display:grid;min-width:0;overflow-wrap:anywhere;gap:2px}
+.app-details small{font-weight:400;font-size:12px;letter-spacing:.04em}
+#setup-title :is(img,.fallback),.app-option :is(img,.fallback){width:44px;height:44px;border-radius:10px;flex:none;font-size:15px}
+#title-empty{margin:0;padding:16px;text-align:center}
 .setup-card small{display:block;line-height:1.45}
 .setup-card input{display:block;width:100%;margin:10px 0;background:#101c31}
 .setup-card .code-preview{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
@@ -235,7 +259,14 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <div class="setup-grid">
 <div id="profile-card" class="setup-card"><label for="setup-user">Perfil de la consola</label><select id="setup-user" aria-describedby="setup-user-help"><option value="">Elige un perfil</option></select><small id="setup-user-help">Selecciona un perfil. Se comprobará su activación y se registrará Uso a distancia antes de continuar.</small><details><summary>Si este perfil tiene código de acceso</summary><div class="actions"><button id="rp-code-profile" type="button">Introducir código con el mando</button></div><div id="rp-code-display-profile" class="code-preview" aria-live="polite"></div></details><div class="actions"><button id="prepare-user" type="button" class="primary" disabled>Continuar con este perfil</button></div><small id="prepare-user-status" role="status"></small></div>
 <div id="remote-play-card" class="setup-card"><h3>Uso a distancia</h3><small id="rp-help">Selecciona y verifica primero el perfil de la consola. Después registra Uso a distancia con un PIN de ocho dígitos.</small><div id="rp-manual-fields" hidden><label for="rp-profile">Nombre local del perfil</label><input id="rp-profile" type="text" maxlength="32" autocomplete="off"><label for="rp-account">ID de cuenta (base64)</label><input id="rp-account" type="text" autocomplete="off" spellcheck="false"></div><label for="rp-pin">PIN de Uso a distancia (ocho dígitos)</label><input id="rp-pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off"><div class="actions"><button id="rp-generate-pin" type="button">Generar PIN en la consola</button><button id="rp-code" type="button">Código de acceso del perfil</button></div><div id="rp-code-display" class="code-preview" aria-live="polite"></div><div class="actions"><button id="pair-remote-play" type="button" class="primary" disabled>Emparejar Uso a distancia</button><button id="verify-remote-play" type="button" hidden>Probar sesión</button></div><div id="rp-existing-wrap" hidden><label for="rp-existing">Perfiles locales ya emparejados</label><select id="rp-existing"></select><div class="actions rp-profile-actions"><button id="remove-remote-play" type="button" class="danger">Quitar perfil elegido</button><button id="continue-remote-play" type="button" class="primary" hidden>Verificar y continuar</button></div></div><small id="rp-status" role="status"></small></div>
-<div id="application-card" class="setup-card"><label for="setup-title">Aplicación de liberación</label><select id="setup-title" aria-describedby="setup-title-help"><option value="">Elige una aplicación</option></select><small id="setup-title-help">Selecciona la aplicación que usarás para liberar la consola. El catálogo se lee desde PS5Upload.</small><div class="actions"><button id="save-title" type="button" class="primary" disabled>Continuar con esta aplicación</button></div><small id="save-title-status" role="status"></small></div>
+<div id="application-card" class="setup-card"><label id="title-label" for="setup-title">Aplicación de liberación</label>
+<button type="button" id="setup-title" aria-haspopup="dialog" aria-controls="title-picker" aria-labelledby="title-label setup-title" aria-describedby="setup-title-help">Elige una aplicación</button>
+<dialog id="title-picker" aria-labelledby="title-picker-heading">
+  <header><h2 id="title-picker-heading">Elige una aplicación</h2><button id="close-title-picker" type="button">Cerrar</button>
+  <input type="search" id="title-search" autocomplete="off" placeholder="Buscar por nombre o ID" aria-label="Buscar por nombre o ID"></header>
+  <div id="title-options"></div><p id="title-empty" role="status" hidden>Sin coincidencias</p>
+</dialog>
+<small id="setup-title-help">Selecciona la aplicación que usarás para liberar la consola. El catálogo se lee desde PS5Upload.</small><div class="actions"><button id="save-title" type="button" class="primary" disabled>Continuar con esta aplicación</button></div><small id="save-title-status" role="status"></small></div>
 <div id="library-card" class="setup-card"><h3>Biblioteca</h3><p>Se revisará cada título mediante Uso a distancia. Este proceso puede tardar varios minutos.</p><p id="library-scan-progress" role="status">Preparando el escaneo…</p><div class="actions"><button id="retry-library-scan" type="button">Reintentar escaneo</button></div></div>
 <div id="controller-card" class="setup-card"><h3 id="controller-heading">Mando Bluetooth</h3><div id="usb-completed" hidden><p>DualShock 4 guardado. Ya puedes desconectar el cable USB.</p><div class="actions"><button id="use-usb" type="button" class="primary">Usar este mando</button></div></div><div id="controller-usb" hidden><p id="usb-instructions"></p><p id="usb-status" role="status"></p><div class="actions"><button id="retry-usb" type="button">Reintentar detección USB</button></div></div><div id="controller-saved"><p>Elige la identidad guardada del mando que encenderá la consola. El mando físico debe estar apagado durante la verificación.</p><label for="setup-controller">Identidad del mando</label><select id="setup-controller"><option value="">Elige una identidad</option></select><div class="actions"><button id="open-verify-controller" type="button" class="primary" disabled>Verificar mando Bluetooth</button></div><small id="setup-controller-status" role="status"></small></div><div id="lab-import" hidden><label for="lab-controller">Identidad anterior en Home Assistant</label><select id="lab-controller"><option value="">Elige una identidad para importar</option></select><small>Se copiará y verificará. El original permanecerá en su ubicación.</small><div class="actions"><button id="import-lab-controller" type="button" disabled>Importar identidad anterior</button></div><small id="lab-import-status" role="status"></small></div><div id="controller-alternative" hidden><small id="controller-alternative-help"></small><div class="actions"><button type="button" id="defer-controller">Continuar sin encendido Bluetooth</button></div></div></div>
 <div id="switch-card" class="setup-card">
@@ -345,6 +376,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         verified===null?"Solicitud enviada. Comprueba el estado de la consola.":
         "No se pudo verificar el encendido. Comprueba la consola antes de repetir.";
     };
+    this.q("#setup-title").onclick = () => this.openTitlePicker();
+    this.q("#close-title-picker").onclick = () => this.q("#title-picker").close();
+    this.q("#title-picker").addEventListener("close", () => this.titleObserver?.disconnect());
+    this.q("#title-search").oninput = () => this.filterTitleOptions();
     for(const id of ["setup-user","setup-title","setup-switch"]){
       this.q("#"+id).onchange = () => {
         const uid=this.q("#setup-user").value;
@@ -684,6 +719,61 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       (this.setupSwitchCount===1?" disponible.":"es disponibles.");
     this.validateSetup();
   }
+  titleDetails(title){
+    const details=this.node("span","","app-details");
+    details.append(this.node("span",title.title_name||title.title_id),this.node("small",title.title_id));
+    return details;
+  }
+  renderSelectedTitle(){
+    const button=this.q("#setup-title"),id=this.setupChoice?.title_id||"";
+    button.value=id;
+    const title=(this.setupTitles||[]).find(item=>item.title_id===id);
+    if(title)button.replaceChildren(this.cover(id,title.title_name),this.titleDetails(title));
+    else button.textContent=id?"Título guardado ya no disponible · "+id:"Elige una aplicación";
+  }
+  openTitlePicker(){
+    const picker=this.q("#title-picker"),list=this.q("#title-options");
+    this.q("#title-search").value="";
+    this.titleObserver?.disconnect();
+    // Only fetch thumbnails for the visible rows and the next few scroll positions.
+    this.titleObserver=typeof IntersectionObserver==="undefined"?null:
+      new IntersectionObserver((entries,observer)=>{
+        for(const {target,isIntersecting} of entries){
+          if(!isIntersecting)continue;
+          observer.unobserve(target);
+          target.firstElementChild.replaceWith(this.cover(target.value,target.dataset.name));
+        }
+      },{root:list,rootMargin:"160px"});
+    const rows=(this.setupTitles||[]).map(title=>{
+      const id=title.title_id,name=title.title_name||id;
+      const row=this.button("",()=>{
+        const trigger=this.q("#setup-title");
+        trigger.value=id;
+        picker.close();
+        trigger.onchange();
+        this.renderSelectedTitle();
+      },"app-option");
+      row.type="button";row.value=id;row.dataset.name=name;
+      row.setAttribute("aria-pressed",String(id===this.setupChoice?.title_id));
+      row.append(this.titleObserver?this.node("span","","fallback"):this.cover(id,name),this.titleDetails(title));
+      return row;
+    });
+    list.replaceChildren(...rows);
+    this.filterTitleOptions();
+    picker.showModal();
+    for(const row of rows)this.titleObserver?.observe(row);
+  }
+  filterTitleOptions(){
+    const term=this.q("#title-search").value.trim().toLowerCase();
+    const list=this.q("#title-options");
+    let matches=0;
+    for(const row of list.children){
+      row.hidden=!(row.dataset.name+" "+row.value).toLowerCase().includes(term);
+      if(!row.hidden)matches++;
+    }
+    this.q("#title-empty").hidden=matches>0;
+    list.scrollTop=0;
+  }
   renderSetup(){
     const userSelect=this.q("#setup-user"),selectedUid=this.setupChoice?.uid;
     userSelect.replaceChildren(this.setupOption("","Elige un perfil"));
@@ -695,13 +785,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(selectedUid!=null&&!(this.setupUsers||[]).some(user=>user.uid===selectedUid))
       userSelect.append(this.setupOption(selectedUid,"Perfil guardado ya no disponible",true));
     userSelect.value=selectedUid==null?"":String(selectedUid);
-    const titleSelect=this.q("#setup-title"),selectedTitle=this.setupChoice?.title_id||"";
-    titleSelect.replaceChildren(this.setupOption("","Elige una aplicación"));
-    for(const title of this.setupTitles||[])
-      titleSelect.append(this.setupOption(title.title_id,(title.title_name||title.title_id)+" · "+title.title_id));
-    if(selectedTitle&&!(this.setupTitles||[]).some(title=>title.title_id===selectedTitle))
-      titleSelect.append(this.setupOption(selectedTitle,"Título guardado ya no disponible · "+selectedTitle,true));
-    titleSelect.value=selectedTitle;
+    this.renderSelectedTitle();
     this.renderSetupSwitches(true);
     this.renderSetupPasscode();
     this.validateSetup();
@@ -710,7 +794,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     const message=this.q("#setup-validation"),choice=this.setupChoice||{};
     const jailbreak=this.equipmentStored?.has_jailbreak===true;
     this.q("#setup-user").disabled=!!this.setupPreparing;
-    this.q("#setup-title").disabled=!!this.setupTitleSaving;
+    this.q("#setup-title").disabled=!!this.setupTitleSaving||!!this.catalogLoading||!this.setupTitles?.length;
     this.q("#setup-switch").disabled=!!this.setupSwitchSaving;
     const matches=(this.setupUsers||[]).filter(item=>item.uid===choice.uid),user=matches[0];
     const validUser=matches.length===1&&Number.isInteger(user.slot)&&user.activated&&!!user.account_id_b64;
@@ -1617,7 +1701,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       if(!Array.isArray(catalog?.titles))throw new Error("Catálogo incompleto");
       this.setupCatalogComplete=catalog.incomplete===false&&catalog.registered_unavailable===false;
       this.setupTitles=catalog.titles.filter(item=>!item.system&&item.title_id!=="PSUP00001")
-        .sort((a,b)=>(a.title_name||a.title_id).localeCompare(b.title_name||b.title_id,"es"));
+        .sort((a,b)=>appRank(a.title_name)-appRank(b.title_name)||
+          (a.title_name||a.title_id).localeCompare(b.title_name||b.title_id,"es"));
       this.catalogLoaded=true;
       this.renderSetup();
       this.q("#save-title-status").textContent=this.setupCatalogComplete?"":
@@ -1744,6 +1829,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     },5000);
   }
   disconnectedCallback(){
+    this.titleObserver?.disconnect();
     clearInterval(this.usbTimer);this.usbTimer=null;
     clearInterval(this.profileTimer);this.profileTimer=null;
     clearInterval(this.powerTimer);this.powerTimer=null;
@@ -1755,9 +1841,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   button(text, fn, cls="") {
     const b=this.node("button",text,cls); b.onclick=fn; return b;
   }
-  cover(id) {
+  cover(id,name) {
     const img=this.node("img",""); img.alt=""; img.loading="eager";img.decoding="async";
-    img.onerror=()=>img.replaceWith(this.node("div",(this.games.get(id)||id).slice(0,2).toUpperCase(),"fallback"));
+    img.onerror=()=>img.replaceWith(this.node("span",(name||this.games?.get(id)||id).slice(0,2).toUpperCase(),"fallback"));
     coverUrl((this.cfg.art||"/local/ps5")+"/"+id+".png")
       .then(url=>{img.src=url}).catch(()=>img.onerror());
     return img;
