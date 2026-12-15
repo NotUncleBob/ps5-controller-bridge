@@ -299,6 +299,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       result.textContent="Solicitando encendido…";
       const verified=await this.startConsole();
       result.textContent=verified===true?"La consola respondió como encendida.":
+        verified==="rest_wake"?"La consola salió de reposo. Apágala completamente para probar el encendido desde cero.":
         verified==="already_on"?"La consola ya estaba encendida. Apágala antes de probar el encendido.":
         verified===null?"Solicitud enviada. Comprueba el estado de la consola.":
         "No se pudo verificar el encendido. Comprueba la consola antes de repetir.";
@@ -1053,7 +1054,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.bluetoothAvailable?"Disponible · sin verificar":
       this.controllerProfilesAvailable?(identityCount===1?"1 identidad":
         identityCount+" identidades")+" · verificación pendiente":"App local no disponible";
-    this.q("#diag-power").textContent=this.powerTestVerified?"Encendido comprobado":
+    this.q("#diag-power").textContent=this.powerTestVerified?"Encendido desde apagado comprobado":
+      this.restWakeVerified?"Reposo comprobado · apagado pendiente":
       this.bluetoothStartAvailable?"Bluetooth listo":
       this.restWakeAvailable?"Desde reposo":"Desde apagado pendiente";
     const saved=this.setupStored, choice=this.setupChoice||{};
@@ -1532,13 +1534,15 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     const rest=this.restWakeAvailable===true&&this.consoleState==="rest";
     const bluetooth=this.bluetoothStartAvailable===true;
     const button=this.q("#setup-start");
-    button.disabled=!(bluetooth||legacy||rest)||!!this.busy||this.setupStep!=="summary";
+    button.disabled=!(bluetooth||legacy)||["on","rest"].includes(this.consoleState)||
+      !!this.busy||this.setupStep!=="summary";
     this.q("#setup-power-help").textContent=this.powerTestVerified===true?
-      "Última prueba de encendido superada: la consola respondió como encendida.":rest?
-      "La consola está en reposo. Pulsa Encender para verificar su reactivación con Uso a distancia.":
+      "Última prueba desde apagado superada: la consola respondió como encendida.":
+      this.consoleState==="on"?"Apaga completamente la consola antes de probar Encender.":
+      rest?"La consola está en reposo. Apágala completamente antes de probar el encendido desde cero.":
       bluetooth?"Apaga la consola, espera a que termine y pulsa Encender para probar el mando Bluetooth configurado.":
       legacy?"Apaga la consola, espera a que termine y pulsa Encender para probar la secuencia configurada.":
-      "La prueba de encendido aún no está disponible. Se necesita un mando Bluetooth configurado o una consola en reposo con Uso a distancia.";
+      "La prueba desde apagado necesita un mando Bluetooth configurado u otro método de encendido.";
   }
   async showPad(mode){
     const dialog=this.q("#pad-dialog");
@@ -1841,9 +1845,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
           {entry_id:this.cfg.entry},undefined,true,true);
         if(this.serviceResult(answer)?.on!==true)throw new Error("Encendido sin verificar");
         this.consoleState="on";
-        this.powerTestVerified=true;
-        msg.textContent="La consola respondió como encendida.";
-        return true;
+        this.restWakeVerified=true;
+        this.powerTestVerified=false;
+        msg.textContent="La consola salió de reposo. Esta prueba no verifica el encendido desde apagado.";
+        return "rest_wake";
       }else if(bluetooth){
         msg.textContent="Encendiendo con el mando Bluetooth configurado…";
         const languages={es:"spa",en:"eng",de:"deu",fr:"fra",it:"ita",nl:"nld"};

@@ -6,7 +6,7 @@ PS5 Connect reúne en un repositorio de desarrollo la app de Home Assistant, una
 
 | Componente | Disponible ahora | Comprobación |
 | --- | --- | --- |
-| App de Home Assistant `local_ps5_connect` | Estado DDP, perfiles de Uso a distancia, escaneo gradual, encendido y pulsaciones Bluetooth con identidad guardada; archivo reversible de identidades | Código 0.3.4 probado con simulaciones; versión anterior instalada en HAOS; falta instalación y prueba física de 0.3.4 |
+| App de Home Assistant `local_ps5_connect` | Estado DDP, perfiles de Uso a distancia, escaneo gradual, encendido y pulsaciones Bluetooth con identidad guardada; archivo reversible de identidades | Código 0.3.5 probado con simulaciones; versión anterior instalada en HAOS; falta instalación y prueba física de 0.3.5 |
 | Integración `ps5_connect` | Conexión AVA1 a un ayudante PS5Upload ya activo, perfiles, catálogo, entidades y panel | Entrada cargada, 4 perfiles leídos, 92 títulos y 92 carátulas |
 | Panel PS5 Connect | Biblioteca y asistente con rutas de jailbreak y sin jailbreak, verificación Bluetooth, enchufes y prueba final de encendido | Sintaxis y flujo simulado comprobados; falta recorrido en HAOS con hardware real |
 | Cliente Remote Play `rp` | Registro local de perfil con PIN y código de acceso; listado de nombres sin claves; retirada y reinicio con copia privada verificada, más restauración | Compiló en la imagen 0.2.0 y pasó sus pruebas C. Falta emparejar y conectar con una consola real |
@@ -20,7 +20,9 @@ Tras confirmar en el asistente que la consola ya está liberada, el código loca
 
 En la ruta con jailbreak, el botón del perfil valida la cuenta, solicita el PIN mediante PS5Upload y registra Uso a distancia antes de avanzar a la aplicación. Si el PIN o el registro falla, se abre el formulario manual existente. El código de acceso opcional se introduce en el mando visual y se muestra con sus botones antes de continuar. La ruta sin jailbreak conserva sus campos de registro y su escaneo gradual.
 
-El mando en vivo pide confirmar que el mando físico está apagado, abre una sola sesión con la identidad verificada y envía cada pulsación con confirmación individual. Cierra tras cinco segundos sin nuevas pulsaciones o veinte segundos en total. Comparte el bloqueo y la restauración del adaptador con verificación y encendido. Esta ruta se ha probado con procesos simulados, aún no con hardware.
+El mando en vivo pide confirmar que el mando físico está apagado, abre una sola sesión con la identidad verificada y envía cada pulsación con confirmación individual. Comprueba además que el tipo de mando coincide con la configuración y cierra la sesión si la identidad cambia durante la apertura. Cierra tras cinco segundos sin nuevas pulsaciones o veinte segundos en total. Comparte el bloqueo y la restauración del adaptador con verificación y encendido. Esta ruta se ha probado con procesos simulados, aún no con hardware.
+
+La prueba final del asistente pide apagar la consola y se habilita cuando DDP no la detecta encendida ni en reposo y existe un método de encendido configurado. La salida desde reposo se informa por separado y no marca como superada la prueba desde apagado.
 
 ## Estructura
 

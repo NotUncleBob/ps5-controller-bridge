@@ -110,6 +110,44 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
         self.ns["import_lab_controller"].assert_called_once_with("older")
         self.ns["require_host_console"].assert_called_once_with("192.168.1.50")
 
+    async def test_live_controller_requires_verification_and_closes_changed_identity(self):
+        self.ns["bluetooth_status"] = Mock(return_value={
+            "name": "ds4", "type": "dualshock4", "ready": True})
+        self.ns["open_bluetooth_live"] = Mock(return_value={
+            "session_id": "a" * 32, "name": "ds4", "type": "dualshock4",
+            "remaining_seconds": 20})
+        self.ns["press_bluetooth_live"] = Mock(return_value={
+            "sent": True, "button": "left", "remaining_seconds": 18})
+        self.ns["close_bluetooth_live"] = Mock(return_value={
+            "closed": True, "adapter_restored": True})
+        request = SimpleNamespace(service="open_bluetooth_live",
+                                  data={"entry_id": "entry", "confirmed": True})
+        with self.assertRaisesRegex(ValueError, "Verify a saved"):
+            await self.handle(request)
+        self.ns["open_bluetooth_live"].assert_not_called()
+        self.entry.options.update(setup_bt_controller="ds4", setup_bt_verified=True)
+        self.entry.options["setup_controller_type"] = "dualsense"
+        with self.assertRaisesRegex(ValueError, "controller type selected"):
+            await self.handle(request)
+        self.ns["open_bluetooth_live"].assert_not_called()
+        self.entry.options["setup_controller_type"] = "dualshock4"
+        opened = await self.handle(request)
+        self.assertEqual(opened["session_id"], "a" * 32)
+        self.ns["open_bluetooth_live"].assert_called_once_with("192.168.1.50", "ds4")
+        pressed = await self.handle(SimpleNamespace(
+            service="press_bluetooth_live", data={"entry_id": "entry",
+                                                  "session_id": "a" * 32,
+                                                  "button": "left"}))
+        self.assertTrue(pressed["sent"])
+        closed = await self.handle(SimpleNamespace(
+            service="close_bluetooth_live", data={"entry_id": "entry",
+                                                  "session_id": "a" * 32}))
+        self.assertTrue(closed["adapter_restored"])
+        self.ns["open_bluetooth_live"].return_value["type"] = "dualsense"
+        with self.assertRaisesRegex(ValueError, "identity changed"):
+            await self.handle(request)
+        self.assertEqual(self.ns["close_bluetooth_live"].call_count, 2)
+
     async def test_ps5upload_start_requires_saved_route_and_confirmation(self):
         self.entry.runtime_data.bootstrap_lock = asyncio.Lock()
         self.ns["start_ps5upload"] = AsyncMock(return_value={"listening": True})

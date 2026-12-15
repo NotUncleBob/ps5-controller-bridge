@@ -623,11 +623,20 @@ async def async_setup(hass, config):
                         if call.data.get("confirmed") is not True:
                             raise HomeAssistantError("Confirm that the physical controller is turned off")
                         details = await hass.async_add_executor_job(bluetooth_status, selected)
+                        expected_type = entry.options.get("setup_controller_type")
+                        if (expected_type in ("dualsense", "dualshock4")
+                                and details["type"] != expected_type):
+                            raise HomeAssistantError("Choose the controller type selected in equipment")
                         from .ava_wire import address
                         console_ip, _ = address(entry.data["console"])
                         result = await hass.async_add_executor_job(
                             open_bluetooth_live, console_ip, selected)
                         if result["type"] != details["type"]:
+                            try:
+                                await hass.async_add_executor_job(
+                                    close_bluetooth_live, result["session_id"])
+                            except HostError:
+                                LOGGER.warning("Bluetooth session could not be closed after identity change")
                             raise HomeAssistantError("The controller identity changed during connection")
                         return result
                     if name == "press_bluetooth_live":
