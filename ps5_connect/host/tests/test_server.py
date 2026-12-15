@@ -262,6 +262,7 @@ class AppTests(unittest.TestCase):
             with urlopen(base + "/health", timeout=3) as response:
                 health = json.load(response)
             self.assertTrue(health["ok"])
+            self.assertEqual(health["version"], server.VERSION)
             for mode in ("on", "rest", "unknown", "not_configured"):
                 status = {"console_state": mode, "console_ip": "192.168.1.50" if mode != "not_configured" else None}
                 with mock.patch.object(server, "snapshot", return_value=status):

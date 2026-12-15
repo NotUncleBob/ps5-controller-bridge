@@ -1,6 +1,6 @@
 # PS5 Connect — diseño de la integración
 
-Al 15 de diciembre de 2026, la app 0.3.23 y la integración 0.3.30 están activas en HAOS. Home Assistant Core 2026.12.2 volvió a iniciar. Hay un dispositivo PS5, `remote`, `switch`, sensor de energía, título y perfil guardados, además de automatizaciones, scripts, escenas y ayudantes. La consola no respondió a ping/DDP y AVA1 expiró, por lo que no se pudo enumerar el resto de juegos y usuarios. El mando físico no se probó.
+Al 15 de diciembre de 2026, la app 0.3.24 y la integración 0.3.31 están activas en HAOS. Home Assistant Core 2026.12.2 volvió a iniciar. Hay un dispositivo PS5, `remote`, `switch`, sensor de energía, título y perfil guardados, además de automatizaciones, scripts, escenas y ayudantes. La consola no respondió a ping/DDP y AVA1 expiró, por lo que no se pudo enumerar el resto de juegos y usuarios. El mando físico no se probó.
 
 ## Estado de implementación (registro previo)
 
