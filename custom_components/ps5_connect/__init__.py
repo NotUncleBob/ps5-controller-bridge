@@ -564,7 +564,9 @@ async def async_setup(hass, config):
                     options = dict(entry.options)
                     options.pop("setup_rp_verified_profile", None)
                     hass.config_entries.async_update_entry(entry, options=options)
-                    coordinator.next_scan = 0
+                coordinator.next_scan = 0
+                if entry.options.get("setup_has_jailbreak") is False:
+                    await coordinator.async_request_refresh()
                 return removed
             if name == "generate_pin":
                 return await generate_pin(engine)

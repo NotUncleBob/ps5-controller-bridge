@@ -24,7 +24,8 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
             entry_id="entry", state=SimpleNamespace(value="loaded"),
             data={"console": "192.168.1.50", "identity": "secret", "peer": "secret"},
             options={"setup_controller_type": "dualshock4"},
-            runtime_data=SimpleNamespace(engine=None),
+            runtime_data=SimpleNamespace(engine=None,
+                                         async_request_refresh=AsyncMock()),
         )
         entries = SimpleNamespace(
             async_entries=Mock(return_value=[self.entry]),
@@ -47,6 +48,9 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
             "require_host_console": Mock(return_value={"console_ip": "192.168.1.50"}),
             "remote_play_profiles": Mock(return_value=["user_7"]),
             "verify_remote_play": Mock(return_value={"verified": True, "profile": "user_7"}),
+            "remove_remote_play": Mock(return_value={
+                "removed": True, "profile": "user_7",
+                "backup_id": "credentials-0123456789abcdef"}),
             "setup_status": Mock(return_value={"has_jailbreak": True}),
             "save_verified_backup": AsyncMock(return_value="setup-backup"),
             "controller_profiles": Mock(return_value=[{"name": "ds4"}]),
@@ -193,6 +197,21 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
         self.ns["remote_play_profiles"].return_value = []
         result = await self.handle(request)
         self.assertFalse(result["remote_play_verified"])
+
+    async def test_removing_selected_profile_refreshes_no_jailbreak_library(self):
+        self.entry.options.update(setup_has_jailbreak=False,
+                                  setup_rp_profile="user_7",
+                                  setup_rp_verified_profile="user_7")
+        self.entry.runtime_data.next_scan = 100
+        request = SimpleNamespace(service="remove_remote_play", data={
+            "entry_id": "entry", "profile": "user_7"})
+        result = await self.handle(request)
+        self.assertTrue(result["removed"])
+        options = self.hass.config_entries.async_update_entry.call_args.kwargs["options"]
+        self.assertNotIn("setup_rp_profile", options)
+        self.assertNotIn("setup_rp_verified_profile", options)
+        self.assertEqual(self.entry.runtime_data.next_scan, 0)
+        self.entry.runtime_data.async_request_refresh.assert_awaited_once()
 
     async def test_ps5upload_start_requires_saved_route_and_confirmation(self):
         self.entry.runtime_data.bootstrap_lock = asyncio.Lock()

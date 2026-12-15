@@ -1288,6 +1288,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         if(catalog?.incomplete!==false)throw new Error("Biblioteca incompleta");
         this.libraryScanComplete=true;this.renderLibraryScan();this.renderSetupDiagnostics();
         if(this.setupStep==="library")this.showSetupStep(this.suggestedSetupStep());
+      }else if(this.libraryScanState==="idle"){
+        this.libraryScanState="error";
+        this.libraryScanProgress={error:"El escaneo se interrumpió. Pulsa Reintentar escaneo."};
+        this.renderLibraryScan();this.renderSetupDiagnostics();
       }
     }catch{
       this.libraryScanState="error";
