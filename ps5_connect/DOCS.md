@@ -1,6 +1,6 @@
 # PS5 Connect app: estado y descubrimiento
 
-Versión de desarrollo 0.3.0. Esta app ofrece estado DDP, perfiles de Uso a distancia, escaneo gradual de títulos y encendido mediante una identidad Bluetooth ya guardada. Verifica autenticación y cifrado con el mando físico apagado, y restaura el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. La integración de Home Assistant envía únicamente el ELF oficial de PS5Upload tras la confirmación de que la consola ya está liberada.
+Versión de desarrollo 0.3.1. Esta app ofrece estado DDP, perfiles de Uso a distancia, escaneo gradual de títulos y encendido mediante una identidad Bluetooth ya guardada. Verifica autenticación y cifrado con el mando físico apagado, y restaura el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. La integración de Home Assistant envía únicamente el ELF oficial de PS5Upload tras la confirmación de que la consola ya está liberada.
 
 ## Configuración
 
@@ -17,7 +17,7 @@ El panel de ingress muestra el estado y permite buscar consolas. La API local es
 - GET /api/rp/titles?profile=...
 - GET /api/rp/scan/status?profile=...
 
-La API privada también recibe solicitudes de registro, escaneo y activación de Uso a distancia, verificación y arranque Bluetooth, y archivo y restauración de identidades. La acción de arranque espera una respuesta DDP, confirma Home o abre la aplicación elegida por Uso a distancia y puede descartar un aviso de recuperación tras un corte de luz. Esas operaciones se validan en el servicio; la interfaz no recibe claves.
+La API privada también recibe solicitudes de registro, escaneo y activación de Uso a distancia, apertura de títulos confirmados por el escaneo, verificación y arranque Bluetooth, y archivo y restauración de identidades. La apertura coteja ID, nombre y posición con el catálogo guardado antes de enviar la orden. La acción de arranque espera una respuesta DDP, confirma Home o abre la aplicación elegida por Uso a distancia y puede descartar un aviso de recuperación tras un corte de luz. Esas operaciones se validan en el servicio; la interfaz no recibe claves.
 
 La búsqueda usa una consulta DDP de difusión. La app usa `host_network` para recibir respuestas en la LAN; el puerto de ingress se obtiene mediante la API básica de la propia app. Para la sesión Bluetooth necesita `host_dbus`, `NET_ADMIN`, `NET_RAW` y acceso HCI a `hci0`. El runtime aplica un límite de sesiones y un watchdog para devolver el adaptador a BlueZ.
 

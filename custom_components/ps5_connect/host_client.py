@@ -92,6 +92,17 @@ def slow_titles(console: str, profile: str) -> dict:
     return result
 
 
+def open_scanned_title(console_ip: str, profile: str, title_id: str,
+                       title_name: str, language: str = "eng") -> dict:
+    result = _request("/api/rp/open", {
+        "console_ip": console_ip, "profile": profile, "title_id": title_id,
+        "title_name": title_name, "language": language,
+    }, timeout=100)
+    if result.get("confirmed") is not True or result.get("title_id") != title_id:
+        raise HostError("Remote Play did not confirm the selected title")
+    return {"confirmed": True, "title_id": title_id}
+
+
 def controller_profiles() -> list[dict]:
     result = _request("/api/controllers", timeout=3)
     profiles = result.get("profiles")

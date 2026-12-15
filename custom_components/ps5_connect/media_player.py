@@ -66,9 +66,16 @@ class Console(CoordinatorEntity, MediaPlayerEntity):
         return MediaPlayerState.PLAYING if self.active else MediaPlayerState.IDLE
 
     async def control(self, action, title):
-        if (self.coordinator.engine is None or
-                self.coordinator.config_entry.options.get("setup_has_jailbreak") is False):
-            raise HomeAssistantError("This title was read through Remote Play; AVA1 control is unavailable")
+        if self.coordinator.config_entry.options.get("setup_has_jailbreak") is False:
+            if action != "launch":
+                raise HomeAssistantError("This action needs PS5Upload")
+            await self.hass.services.async_call(
+                "ps5_connect", "launch",
+                {"entry_id": self.coordinator.config_entry.entry_id,
+                 "title_id": title}, blocking=True)
+            return
+        if self.coordinator.engine is None:
+            raise HomeAssistantError("Pair PS5Upload before controlling titles")
         try:
             await self.coordinator.engine.control(action, title)
         except EngineError as exc:

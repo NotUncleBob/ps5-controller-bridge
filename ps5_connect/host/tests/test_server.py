@@ -286,6 +286,38 @@ class AppTests(unittest.TestCase):
             httpd.server_close()
             worker.join(timeout=3)
 
+    def test_scanned_title_open_uses_saved_position_and_is_local_only(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        url = f"http://127.0.0.1:{httpd.server_port}/api/rp/open"
+        body = {"console_ip": "192.168.1.8", "profile": "user_7",
+                "title_id": "RPMD00002", "title_name": "Media One"}
+        try:
+            with (mock.patch.object(server, "configured_ip", return_value="192.168.1.8"),
+                  mock.patch.object(server.SLOW_LIBRARY, "resolve_title", return_value={
+                      "category": "media", "index": 2, "name": "Media One"}) as resolved,
+                  mock.patch.object(server.RemotePlay, "open_title", return_value={
+                      "confirmed": True}) as opened):
+                with urlopen(Request(url, data=json.dumps(body).encode()), timeout=3) as response:
+                    result = json.load(response)
+            self.assertEqual(result["title_id"], "RPMD00002")
+            self.assertTrue(result["confirmed"])
+            resolved.assert_called_once_with("user_7", "192.168.1.8",
+                                             "RPMD00002", "Media One")
+            opened.assert_called_once_with("192.168.1.8", "user_7", "Media One",
+                                           "eng", category="media", index=2)
+            httpd.ingress = True
+            with self.assertRaises(HTTPError) as denied:
+                urlopen(Request(url, data=json.dumps(body).encode()), timeout=3)
+            self.assertEqual(denied.exception.code, 403)
+            denied.exception.close()
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
     def test_removal_requires_confirmation_and_returns_backup_reference(self):
         httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         httpd.ingress = False
@@ -349,6 +381,23 @@ class AppTests(unittest.TestCase):
 
 
 class SlowLibraryTests(unittest.TestCase):
+    def test_launch_requires_confirmed_saved_title_and_matching_name(self):
+        scanner = library_scan.SlowLibrary(Path("/data/remote_play"), "/usr/local/bin/rp")
+        catalog = {"complete": True, "titles": [
+            {"category": "game", "index": 7, "name": "Game One", "certain": True},
+            {"category": "media", "index": 2, "name": "Media One", "certain": False}]}
+        with mock.patch.object(scanner, "titles", return_value=catalog):
+            self.assertEqual(scanner.resolve_title("profile", "192.168.1.60",
+                                                   "RPGM00007", "Game One"),
+                             {"category": "game", "index": 7, "name": "Game One"})
+            for title_id, name in (("RPGM00007", "Other Game"),
+                                   ("RPMD00002", "Media One"),
+                                   ("RPGM00008", "Game One")):
+                with self.subTest(title_id=title_id, name=name):
+                    with self.assertRaises(library_scan.RemotePlayError):
+                        scanner.resolve_title("profile", "192.168.1.60",
+                                              title_id, name)
+
     def test_accepts_complete_rp_inventory_and_rejects_missing_place(self):
         first = {"category": "game", "index": 1, "name": "Game One",
                  "certain": True, "cover": "game-001.png"}
@@ -375,6 +424,20 @@ class SlowLibraryTests(unittest.TestCase):
 
 
 class RemotePlayControlTests(unittest.TestCase):
+    def test_scanned_media_uses_verified_category_and_position(self):
+        client = server.RemotePlay(Path("/data/remote_play"), "/usr/local/bin/rp")
+        remote = sys.modules[server.RemotePlay.__module__]
+        with (mock.patch.object(client, "profiles", return_value=["profile"]),
+              mock.patch.object(Path, "is_symlink", return_value=False),
+              mock.patch.object(Path, "open", mock.mock_open()),
+              mock.patch.object(remote.fcntl, "flock"),
+              mock.patch.object(remote.subprocess, "run", return_value=SimpleNamespace(
+                  returncode=0, stderr="")) as run):
+            self.assertTrue(client.open_title("192.168.1.60", "profile", "Media One",
+                                              "eng", category="media", index=2)["confirmed"])
+        self.assertEqual(run.call_args.args[0][-4:],
+                         ["open", "media", "Media One", "@2"])
+
     def test_recovery_notice_is_classified_for_a_single_retry(self):
         client = server.RemotePlay(Path("/data/remote_play"), "/usr/local/bin/rp")
         remote = sys.modules[server.RemotePlay.__module__]

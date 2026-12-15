@@ -38,6 +38,9 @@ class Library(CoordinatorEntity, SensorEntity):
             "releases_url": RELEASES_URL,
             "profiles_available": engine is not None,
             "console_power": engine is not None,
+            "launchable_title_ids": ([row["title_id"] for row in data.get("titles", [])
+                                      if row.get("certain") is True]
+                                     if not ava_mode and data.get("incomplete") is False else []),
             "retained_from_previous": data.get("retained_from_previous", False),
             **{key: data.get(key) for key in
                ("incomplete", "registered_unavailable", "source")},

@@ -1355,7 +1355,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       }
       info.append(controls);a.append(this.cover(id),info);live.append(a);
     }
-    const gridKey=JSON.stringify([this.online,p?.attributes.source_list,this.ids,this.history,s?.attributes.incomplete,s?.attributes.registered_unavailable,s?.attributes.cover_revision]);
+    const gridKey=JSON.stringify([this.online,p?.attributes.source_list,this.ids,this.history,s?.attributes.incomplete,s?.attributes.registered_unavailable,s?.attributes.cover_revision,s?.attributes.launchable_title_ids]);
     if (this.gridKey!==gridKey) {this.gridKey=gridKey;this.grid();}
   }
   renderRelease(attributes){
@@ -1584,8 +1584,15 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       .then(answer=>this.setPin(this.serviceResult(answer)))
       .catch(()=>{}).finally(()=>{this.pinPolling=false});
   }
-  allowed(id){return this.online && !id.startsWith("NPXS") && id!=="PSUP00001" &&
-    !/^RP(?:GM|MD)\d{5}$/.test(id)}
+  allowed(id){
+    if(!this.online||id.startsWith("NPXS")||id==="PSUP00001")return false;
+    if(/^RP(?:GM|MD)\d{5}$/.test(id)){
+      const library=this.ha?.states?.[this.cfg?.library]?.attributes;
+      return library?.source==="remote_play"&&library?.incomplete===false&&
+        Array.isArray(library.launchable_title_ids)&&library.launchable_title_ids.includes(id);
+    }
+    return true;
+  }
   grid(){
     const grid=this.q("#games"); const items=document.createDocumentFragment();
     const normalize=s=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
@@ -1593,7 +1600,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     for(const id of this.recent?this.history:this.games.keys()){
       const name=this.games.get(id);if(!name||!normalize(name+" "+id).includes(term))continue;
       const tile=this.button("",()=>this.confirmGame(id,"launch","Iniciar"),"tile");
-      tile.title=name+" · "+id;tile.disabled=!this.allowed(id)||this.ids.includes(id);
+      tile.title=name+" · "+id+(this.online&&!this.allowed(id)&&/^RP(?:GM|MD)\d{5}$/.test(id)?
+        " · lectura pendiente de confirmar":"");
+      tile.disabled=!this.allowed(id)||this.ids.includes(id);
       tile.append(this.cover(id),this.node("strong",name),this.node("small",this.ids.includes(id)?"En ejecución":id));
       items.append(tile);
     }

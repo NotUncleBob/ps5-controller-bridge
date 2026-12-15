@@ -20,7 +20,7 @@ from .ava_wire import PairingError
 from .catalog import retain_titles
 from .covers import fetch_icon, missing_icons, save_icon
 from .dashboard import register_assets, schedule_panel
-from .host_client import HostConsoleMismatch, HostError, archive_controller, bluetooth_status, check_controller_backups, controller_profiles, pair_remote_play, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_bluetooth, start_slow_scan, verify_bluetooth, wake_from_rest
+from .host_client import HostConsoleMismatch, HostError, archive_controller, bluetooth_status, check_controller_backups, controller_profiles, open_scanned_title, pair_remote_play, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_bluetooth, start_slow_scan, verify_bluetooth, wake_from_rest
 from .profiles import activate_user, generate_pin, prepare_user, profile_users, users_with_avatars, validate_pin_status
 from .release_status import ReleaseStatus
 from .ps5upload_start import start_ps5upload
@@ -161,7 +161,8 @@ async def async_setup(hass, config):
                     require_host_console, entry.data["console"])
             except HostError as exc:
                 raise HomeAssistantError(str(exc)) from exc
-        if engine is None and name not in (
+        slow_launch = name == "launch" and entry.options.get("setup_has_jailbreak") is False
+        if engine is None and not slow_launch and name not in (
                 "setup_status", "save_equipment", "save_switch", "list_games", "start_slow_scan", "slow_scan_status",
                 "bluetooth_status", "verify_bluetooth", "start_bluetooth",
                 "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "pair_remote_play", "remove_remote_play", "wake_from_rest", "check_direct",
@@ -531,6 +532,26 @@ async def async_setup(hass, config):
                 return {"reachable": True, "version": engine.version}
             if name == "list_games":
                 return await coordinator.refresh_library(force=True)
+            if name == "launch" and entry.options.get("setup_has_jailbreak") is False:
+                title_id = call.data["title_id"]
+                library = coordinator.library or {}
+                matches = [row for row in library.get("titles", [])
+                           if row.get("title_id") == title_id and row.get("certain") is True]
+                if (library.get("source") != "remote_play" or
+                        library.get("incomplete") is not False or len(matches) != 1):
+                    raise HomeAssistantError("The selected title is not confirmed by the Remote Play scan")
+                profile = entry.options.get("setup_rp_profile")
+                if not profile:
+                    raise HomeAssistantError("Pair Remote Play before opening a title")
+                from .ava_wire import address
+                console_ip, _ = address(entry.data["console"])
+                try:
+                    result = await hass.async_add_executor_job(
+                        open_scanned_title, console_ip, profile, title_id,
+                        matches[0]["title_name"])
+                except HostError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
+                return {"result": result} if call.return_response else None
             if name in ("bluetooth_status", "verify_bluetooth", "start_bluetooth"):
                 selected = entry.options.get("setup_bt_controller")
                 controller_name = call.data.get("name", selected)

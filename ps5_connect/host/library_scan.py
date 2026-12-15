@@ -18,6 +18,7 @@ from remote_play import NAME, RemotePlay, RemotePlayError, private_ipv4
 TOTAL = re.compile(r"dice que tiene (\d+) títulos")
 DONE = re.compile(r"estoy: título (\d+):")
 COVER = re.compile(r"(?:game|media)-\d{3,4}\.png\Z")
+TITLE_ID = re.compile(r"RP(GM|MD)(\d{5})\Z")
 LANGUAGES = {"eng", "spa", "deu", "fra", "ita", "nld"}
 MAX_OUTPUT = 2 * 1024 * 1024
 LOGGER = logging.getLogger("ps5_connect.library_scan")
@@ -89,6 +90,24 @@ class SlowLibrary:
                 or not isinstance(saved.get("titles"), list)):
             raise RemotePlayError("Remote Play library is invalid")
         return {"titles": saved["titles"], "complete": True}
+
+    def resolve_title(self, profile: str, console_ip: str, title_id: str,
+                      expected_name: str) -> dict:
+        """Resolve a confirmed scan row; never trust a synthetic ID alone."""
+        match = TITLE_ID.fullmatch(title_id) if isinstance(title_id, str) else None
+        if match is None or not isinstance(expected_name, str):
+            raise RemotePlayError("Choose a title from the saved Remote Play scan")
+        category = "game" if match[1] == "GM" else "media"
+        index = int(match[2])
+        catalog = self.titles(profile, console_ip)
+        if not catalog["complete"]:
+            raise RemotePlayError("Complete the Remote Play scan first")
+        matches = [row for row in catalog["titles"] if isinstance(row, dict)
+                   and row.get("category") == category and row.get("index") == index
+                   and row.get("name") == expected_name and row.get("certain") is True]
+        if len(matches) != 1 or not 1 <= len(expected_name.strip()) <= 120:
+            raise RemotePlayError("The selected title is no longer confirmed by the scan")
+        return {"category": category, "index": index, "name": expected_name}
 
     def start(self, console_ip: str, profile: str, language: str = "eng") -> dict:
         console_ip = private_ipv4(console_ip)

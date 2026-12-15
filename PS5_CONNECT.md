@@ -6,7 +6,7 @@ PS5 Connect reúne en un repositorio de desarrollo la app de Home Assistant, una
 
 | Componente | Disponible ahora | Comprobación |
 | --- | --- | --- |
-| App de Home Assistant `local_ps5_connect` | Estado DDP, perfiles de Uso a distancia, escaneo gradual y encendido Bluetooth con identidad guardada; archivo reversible de identidades | Código 0.3.0 probado con simulaciones; versión anterior instalada en HAOS; falta instalación y prueba física de 0.3.0 |
+| App de Home Assistant `local_ps5_connect` | Estado DDP, perfiles de Uso a distancia, escaneo gradual y encendido Bluetooth con identidad guardada; archivo reversible de identidades | Código 0.3.1 probado con simulaciones; versión anterior instalada en HAOS; falta instalación y prueba física de 0.3.1 |
 | Integración `ps5_connect` | Conexión AVA1 a un ayudante PS5Upload ya activo, perfiles, catálogo, entidades y panel | Entrada cargada, 4 perfiles leídos, 92 títulos y 92 carátulas |
 | Panel PS5 Connect | Biblioteca y asistente con rutas de jailbreak y sin jailbreak, verificación Bluetooth, enchufes y prueba final de encendido | Sintaxis y flujo simulado comprobados; falta recorrido en HAOS con hardware real |
 | Cliente Remote Play `rp` | Registro local de perfil con PIN y código de acceso; listado de nombres sin claves; retirada y reinicio con copia privada verificada, más restauración | Compiló en la imagen 0.2.0 y pasó sus pruebas C. Falta emparejar y conectar con una consola real |
@@ -47,7 +47,7 @@ Las rutas de instalación, el empaquetado de imágenes y los requisitos para una
 
 ## Pendiente antes de presentarlo como reemplazo
 
-Antes de presentarlo como reemplazo faltan la instalación en HAOS, la prueba real de encendido desde apagado y tras un corte de luz, la captura o importación de nuevas identidades Bluetooth y el control libre desde el mando visual. El escaneo gradual sin jailbreak está implementado y conserva el catálogo anterior cuando falla una nueva lectura; los títulos escaneados aún no se pueden abrir desde sus tarjetas. La ruta con jailbreak usa el catálogo de PS5Upload y la aplicación elegida. El [plan de diseño](docs/PS5_CONNECT_DESIGN.md) mantiene los pasos de la experiencia final.
+Antes de presentarlo como reemplazo faltan la instalación en HAOS, la prueba real de encendido desde apagado y tras un corte de luz, la captura o importación de nuevas identidades Bluetooth y el control libre desde el mando visual. El escaneo gradual sin jailbreak conserva el catálogo anterior cuando falla una nueva lectura; sus tarjetas pueden abrir mediante Uso a distancia solo los títulos con lectura confirmada, cotejando nombre y posición con el catálogo guardado. Esta apertura aún no se ha probado con la consola real. La ruta con jailbreak usa el catálogo de PS5Upload y la aplicación elegida. El [plan de diseño](docs/PS5_CONNECT_DESIGN.md) mantiene los pasos de la experiencia final.
 
 ## Créditos y licencia
 

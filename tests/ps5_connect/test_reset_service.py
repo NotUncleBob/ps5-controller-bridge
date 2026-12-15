@@ -2,8 +2,9 @@
 
 import ast
 import asyncio
+import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock
 
@@ -64,9 +65,39 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
             "reset_values": Mock(return_value=(
                 {"console": "192.168.1.50"}, {})),
         }
+        package = ModuleType("ps5_connect_service_test")
+        package.__path__ = []
+        wire = ModuleType("ps5_connect_service_test.ava_wire")
+        wire.address = lambda console: (console, 9120)
+        sys.modules[package.__name__] = package
+        sys.modules[wire.__name__] = wire
+        self.addCleanup(sys.modules.pop, wire.__name__)
+        self.addCleanup(sys.modules.pop, package.__name__)
+        self.ns["__package__"] = package.__name__
         exec(compile(ast.Module(body=[handler], type_ignores=[]),
                      str(SOURCE), "exec"), self.ns)
         self.handle = self.ns["handle"]
+
+    async def test_no_jailbreak_launch_uses_confirmed_scan_title(self):
+        self.entry.options.update(setup_has_jailbreak=False,
+                                  setup_rp_profile="profile")
+        self.entry.runtime_data.library = {
+            "source": "remote_play", "incomplete": False,
+            "titles": [{"title_id": "RPGM00007", "title_name": "Game One",
+                        "certain": True}]}
+        self.ns["open_scanned_title"] = Mock(return_value={
+            "confirmed": True, "title_id": "RPGM00007"})
+        call = SimpleNamespace(service="launch", return_response=True,
+                               data={"entry_id": "entry", "title_id": "RPGM00007"})
+        result = await self.handle(call)
+        self.assertTrue(result["result"]["confirmed"])
+        self.ns["open_scanned_title"].assert_called_once_with(
+            "192.168.1.50", "profile", "RPGM00007", "Game One")
+        self.entry.runtime_data.library["titles"][0]["certain"] = False
+        self.ns["open_scanned_title"].reset_mock()
+        with self.assertRaisesRegex(ValueError, "not confirmed"):
+            await self.handle(call)
+        self.ns["open_scanned_title"].assert_not_called()
 
     async def test_ps5upload_start_requires_saved_route_and_confirmation(self):
         self.entry.runtime_data.bootstrap_lock = asyncio.Lock()

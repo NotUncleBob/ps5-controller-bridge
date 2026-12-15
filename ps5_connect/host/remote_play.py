@@ -79,13 +79,19 @@ class RemotePlay:
         return self._control(console_ip, profile, "gohome", None, language)
 
     def open_title(self, console_ip: str, profile: str, title: str,
-                   language: str = "eng") -> dict:
+                   language: str = "eng", *, category: str = "game",
+                   index: int | None = None) -> dict:
         if not isinstance(title, str) or not 1 <= len(title.strip()) <= 120:
-            raise RemotePlayError("Choose the saved jailbreak application")
-        return self._control(console_ip, profile, "open", title.strip(), language)
+            raise RemotePlayError("Choose a saved title")
+        if category not in ("game", "media") or (index is not None and
+                (type(index) is not int or not 1 <= index <= 2000)):
+            raise RemotePlayError("Invalid scanned title position")
+        return self._control(console_ip, profile, "open", title.strip(), language,
+                             category=category, index=index)
 
     def _control(self, console_ip: str, profile: str, action: str,
-                 title: str | None, language: str) -> dict:
+                 title: str | None, language: str, *, category: str = "game",
+                 index: int | None = None) -> dict:
         console_ip = private_ipv4(console_ip)
         if not isinstance(profile, str) or not NAME.fullmatch(profile) or profile not in self.profiles():
             raise RemotePlayError("Selected Remote Play profile is not paired")
@@ -96,7 +102,9 @@ class RemotePlay:
             raise RemotePlayError("Remote Play storage is not regular")
         args = [self.binary, "-v", "--host", console_ip, profile, action]
         if action == "open":
-            args.extend(("game", title))
+            args.extend((category, title))
+            if index is not None:
+                args.append(f"@{index}")
         env = {"HOME": str(self.data), "RP_COVERS": str(covers),
                "RP_OCR_LANG": language, "LANG": "C.UTF-8",
                "PATH": os.environ.get("PATH", "/usr/bin:/bin")}

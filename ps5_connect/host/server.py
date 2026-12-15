@@ -18,7 +18,7 @@ from bluetooth_power import BluetoothPower
 from controllers import ControllerProfilesError, archive_controller_profile, check_controller_backups, list_controller_profiles, restore_controller_profile
 from remote_play import RemotePlay, RemotePlayActionError, RemotePlayError
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
 RP_DATA = Path(os.environ.get("PS5_CONNECT_RP_DATA", "/data/remote_play"))
 CONTROLLER_DATA = Path(os.environ.get("PS5_CONNECT_CONTROLLER_DATA", "/data/controllers"))
@@ -213,6 +213,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         route = self.path.split("?", 1)[0]
         if route not in ("/api/rp/pair", "/api/rp/wake", "/api/rp/remove", "/api/rp/scan/start",
+                         "/api/rp/open",
                          "/api/bt/verify", "/api/bt/start",
                          "/api/rp/reset", "/api/rp/restore", "/api/controllers/archive",
                          "/api/controllers/restore", "/api/controllers/check-backups"):
@@ -258,6 +259,20 @@ class Handler(BaseHTTPRequestHandler):
                 result = SLOW_LIBRARY.start(request.get("console_ip"),
                                             request.get("profile"),
                                             request.get("language", "eng"))
+            elif route == "/api/rp/open":
+                if request.get("console_ip") != configured_ip():
+                    raise ValueError("The local app is configured for another console")
+                profile = request.get("profile")
+                title_id = request.get("title_id")
+                selected = SLOW_LIBRARY.resolve_title(
+                    profile, request["console_ip"], title_id,
+                    request.get("title_name"))
+                confirmation = RemotePlay(RP_DATA, RP_BINARY).open_title(
+                    request["console_ip"], profile, selected["name"],
+                    request.get("language", "eng"), category=selected["category"],
+                    index=selected["index"])
+                result = {"confirmed": confirmation["confirmed"],
+                          "title_id": title_id}
             elif route == "/api/controllers/check-backups":
                 result = {"names": check_controller_backups(
                     CONTROLLER_DATA, request.get("backup_ids"))}
