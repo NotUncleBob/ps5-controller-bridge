@@ -105,7 +105,7 @@ class BluetoothLive:
                 self._ready = True
                 return {"session_id": self._token, "name": name, "type": info["type"],
                         "remaining_seconds": ready["remaining_seconds"]}
-            except (SessionRefused, OSError, ValueError) as exc:
+            except (SessionRefused, OSError, ValueError, KeyError, RuntimeError) as exc:
                 self._terminate(proc)
                 if not watcher_started:
                     if proc is not None:
