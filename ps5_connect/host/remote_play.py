@@ -6,6 +6,7 @@ import base64
 import binascii
 import fcntl
 import ipaddress
+import logging
 import os
 import re
 import secrets
@@ -22,6 +23,37 @@ NAME = re.compile(r"[A-Za-z0-9._-]{1,32}\Z")
 KEY = re.compile(r"[0-9a-fA-F]{32}\Z")
 PIN = re.compile(r"[0-9]{8}\Z")
 PASSCODE = re.compile(r"[0-9]{4}\Z")
+
+
+def session_failure(report: str) -> str:
+    """Classify only the last attempt. Never forward the client's raw output."""
+    last = report.rsplit("reintento en ", 1)[-1]
+    if "no aceptó ese código" in last:
+        return "passcode_rejected"
+    if "no se ingresó uno válido" in last:
+        return "passcode_required"
+    if "sigue ocupado" in last:
+        return "busy"
+    if "no abrió la sesión" in last:
+        return "no_session"
+    if "0x80108b12" in last.lower():
+        return "not_allowed"
+    reason = re.search(r"Reported Application Reason: (0x[\da-fA-F]{1,8}|0) ", last)
+    if reason:
+        logging.getLogger("ps5_connect.host").warning("Remote Play response: %s", reason[1])
+        return "request_rejected"
+    for message, code in (
+        ("Session request connect failed", "connect_failed"),
+        ("Failed to send session request", "send_failed"),
+        ("Failed to receive session request response", "no_answer"),
+        ("Failed to parse session request response", "invalid_response"),
+        ("Nonce invalid", "invalid_response"),
+        ("no respondió a la solicitud de sesión", "request_failed"),
+        ("no conectó", "connect_failed"),
+    ):
+        if message in last:
+            return code
+    return "failed"
 
 
 class RemotePlayError(ValueError):
@@ -135,14 +167,7 @@ class RemotePlay:
             except (OSError, subprocess.TimeoutExpired) as exc:
                 raise RemotePlayActionError("Remote Play did not finish", "failed") from exc
         if result.returncode:
-            report = result.stderr or ""
-            code = ("passcode_rejected" if "no aceptó ese código" in report else
-                    "passcode_required" if "no se ingresó uno válido" in report else
-                    "busy" if "sigue ocupado" in report else
-                    "no_session" if "no abrió la sesión" in report else
-                    "no_answer" if "no respondió a la solicitud de sesión" in report else
-                    "not_allowed" if "0x80108b12" in report else
-                    "connect_failed" if "no conectó" in report else "failed")
+            code = session_failure(result.stderr or "")
             raise RemotePlayActionError("Remote Play could not confirm the selected screen", code)
         return {"confirmed": True, "action": action}
 

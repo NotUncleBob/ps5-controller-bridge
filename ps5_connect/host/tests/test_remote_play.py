@@ -17,6 +17,18 @@ ACCOUNT = "AQIDBAUGBwg="
 
 
 class RemotePlayTests(unittest.TestCase):
+    def test_verify_reports_final_failure_instead_of_transient_retry(self):
+        retry = "rp: no respondió a la solicitud de sesión; reintento en 3 s\n"
+        self.assertEqual(remote_play.session_failure(retry + "rp: no conectó"), "connect_failed")
+        self.assertEqual(remote_play.session_failure(
+            retry + "chiaki E: Failed to receive session request response"), "no_answer")
+        with self.assertLogs("ps5_connect.host", level="WARNING") as logs:
+            code = remote_play.session_failure(
+                retry + "chiaki E: Reported Application Reason: 0x80100000 (private)\n"
+                "rp: no respondió a la solicitud de sesión")
+        self.assertEqual(code, "request_rejected")
+        self.assertNotIn("private", str(logs.output))
+
     def test_verify_edited_code_uses_stdin_and_reports_only_safe_reason(self):
         client = remote_play.RemotePlay(Path("/nonexistent/ps5-connect-test"))
         with (mock.patch.object(client, "profiles", return_value=["user_7"]),
