@@ -1,0 +1,39 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "PS5 Connect",
+        "description": "Conecta con PS5Upload cuando ya esté disponible en tu consola.",
+        "data": {"console": "Dirección IP o nombre de la consola"}
+      },
+      "pair": {
+        "title": "Emparejar con PS5Upload",
+        "description": "Introduce el código de seis dígitos que muestra el ayudante en la consola.",
+        "data": {"code": "Código de emparejamiento"}
+      },
+      "reconfigure": {
+        "title": "Reconectar PS5 Connect",
+        "description": "Vuelve a emparejar con {console}."
+      }
+    },
+    "error": {
+      "invalid_input": "Introduce una dirección válida de la consola.",
+      "cannot_connect": "PS5Upload no está disponible en la consola.",
+      "pairing_failed": "Falló el emparejamiento."
+    },
+    "abort": {
+      "pairing_closed": "Abre el emparejamiento en el ayudante e inténtalo de nuevo.",
+      "cannot_connect": "PS5Upload no está disponible en la consola.",
+      "pairing_failed": "Falló el emparejamiento.",
+      "already_configured": "Esta consola ya está configurada."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "PS5 Connect",
+        "data": {"show_panel": "Mostrar el panel PS5 Connect"}
+      }
+    }
+  }
+}

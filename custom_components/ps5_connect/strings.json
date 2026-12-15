@@ -1,0 +1,39 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "PS5 Connect",
+        "description": "Connect to a PS5Upload helper already running on your console.",
+        "data": {"console": "Console IP address or host"}
+      },
+      "pair": {
+        "title": "Pair with PS5Upload",
+        "description": "Enter the six digit pairing code shown by the console helper.",
+        "data": {"code": "Pairing code"}
+      },
+      "reconfigure": {
+        "title": "Reconnect PS5 Connect",
+        "description": "Pair again with {console}."
+      }
+    },
+    "error": {
+      "invalid_input": "Enter a valid console address.",
+      "cannot_connect": "The PS5Upload helper is not available.",
+      "pairing_failed": "Pairing failed."
+    },
+    "abort": {
+      "pairing_closed": "Open pairing on the console helper and try again.",
+      "cannot_connect": "The PS5Upload helper is not available.",
+      "pairing_failed": "Pairing failed.",
+      "already_configured": "This console is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "PS5 Connect",
+        "data": {"show_panel": "Show the PS5 Connect panel"}
+      }
+    }
+  }
+}

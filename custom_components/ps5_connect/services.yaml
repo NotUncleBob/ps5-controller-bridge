@@ -1,0 +1,79 @@
+check_direct:
+  name: Check direct connection
+  description: Check the paired AVA1 connection.
+list_games:
+  name: List games
+  description: Read installed titles and completeness flags.
+running_games:
+  name: Running games
+  description: List running applications.
+users:
+  name: Console users
+  description: Read local users, avatars and account IDs. Administrator only.
+activate_account:
+  name: Activate console account
+  description: Assign and verify an account ID for an unactivated user. Administrator only.
+  fields:
+    uid:
+      name: Console user ID
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 4294967295
+          mode: box
+generate_pin:
+  name: Generate Remote Play PIN
+  description: Ask the console to create a pairing PIN. Administrator only.
+pin_status:
+  name: Remote Play PIN status
+  description: Read the PIN state and remaining seconds. Administrator only.
+operations:
+  name: Available operations
+  description: List supported AVA1 operations.
+launch:
+  name: Launch
+  description: Launch an application by title ID.
+  fields:
+    title_id:
+      name: Title ID
+      required: true
+      selector:
+        text:
+stop:
+  name: Stop
+  description: Stop an application by title ID.
+  fields:
+    title_id:
+      name: Title ID
+      required: true
+      selector:
+        text:
+suspend:
+  name: Suspend
+  description: Suspend an application by title ID.
+  fields:
+    title_id:
+      name: Title ID
+      required: true
+      selector:
+        text:
+resume:
+  name: Resume
+  description: Resume an application by title ID.
+  fields:
+    title_id:
+      name: Title ID
+      required: true
+      selector:
+        text:
+power:
+  name: Power
+  description: Put the console in rest mode, shut it down or restart it.
+  fields:
+    action:
+      name: Action
+      required: true
+      selector:
+        select:
+          options: [standby, reboot, shutdown]
