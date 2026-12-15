@@ -100,6 +100,21 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProfileTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pin_failure_is_a_status_only_for_method_137(self):
+        session = Session("console.local", bytes(32))
+        session.paired = True
+        for method in (137, 136):
+            data = blob(b'{"state":"timeout","err":"expired","pin":"12345678","account_id":"AQIDBAUGBwg="}') + END
+            session.request = AsyncMock(return_value=Reader(pack("<H", 0) + blob(data) + END))
+            if method == 137:
+                status = await session.rpc(method)
+                self.assertEqual(status["pin"], "")
+                self.assertEqual(status["state"], "timeout")
+                self.assertEqual(status["account_id"], "AQIDBAUGBwg=")
+            else:
+                with self.assertRaises(EngineError):
+                    await session.rpc(method)
+
     async def test_pin_account_uses_selected_profile_and_preserves_byte_order(self):
         engine = AsyncMock()
         engine.profile_info.return_value = {"ok": True, "users": [{"uid": 7, "username": "Alex"}],

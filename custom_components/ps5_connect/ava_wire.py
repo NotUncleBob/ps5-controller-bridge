@@ -290,7 +290,16 @@ class Session:
                 raw = data.binary()
                 extensions = data.end()
                 value = json.loads(raw) if raw else {}
-                if not isinstance(value, dict) or value.get("ok") is False or value.get("err"):
+                if not isinstance(value, dict) or value.get("ok") is False:
+                    raise EngineError(f"AVA1 method {method} failed")
+                # A successful status query may report a failed or expired PIN.
+                # Preserve the account comparison, but never offer that PIN again.
+                if method == 137 and value.get("state") in ("failed", "timeout"):
+                    value["pin"] = ""
+                    value["seconds_left"] = 0
+                    value["err"] = ("El PIN caducó." if value["state"] == "timeout"
+                                    else "La consola no confirmó el emparejamiento.")
+                elif value.get("err"):
                     raise EngineError(f"AVA1 method {method} failed")
                 if extensions.get(1, b"\0") != b"\0":
                     value["truncated"] = True
