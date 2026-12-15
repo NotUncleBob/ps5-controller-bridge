@@ -242,7 +242,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <div id="usb-success" role="status" hidden><strong>✓ DualShock 4 guardado por USB</strong><small>Ya puedes desconectar el cable. El encendido Bluetooth queda pendiente.</small></div>
 <label for="setup-switch">Enchufe de alimentación</label><select id="setup-switch" aria-describedby="setup-switch-help"><option value="">Sin enchufe</option></select><small id="setup-switch-help">Los interruptores de Home Assistant se cargan al abrir esta pantalla.</small><small id="setup-switch-count"></small><div class="actions"><button id="save-switch" type="button" class="primary" disabled>Guardar elección de enchufe</button></div><small id="save-switch-status" role="status"></small></div>
 </div>
-<section id="setup-summary" class="setup-card" hidden><h3 id="setup-success-title">Configuración lista</h3><p id="setup-test-instructions">Apaga la consola y espera a que termine. Después pulsa Encender para probar la configuración completa.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
+<section id="setup-summary" class="setup-card" hidden><h3 id="setup-success-title">Configuración lista</h3>
+<p id="dashboard-status" role="status"></p><a id="dashboard-link" class="release-link" hidden>Abrir PS5 Connect</a>
+<button id="retry-dashboard" type="button" hidden>Reintentar creación del tablero</button>
+<p id="setup-test-instructions">Apaga la consola y espera a que termine. Después pulsa Encender para probar la configuración completa.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
 <dialog id="verify-controller-dialog" aria-labelledby="verify-controller-title"><h2 id="verify-controller-title">Verificar mando Bluetooth</h2><p id="verify-controller-description"></p><p>Apaga el mando físico antes de iniciar. La app usará brevemente su identidad guardada y devolverá el adaptador Bluetooth al sistema al terminar.</p><p id="verify-controller-status" role="status"></p><div class="actions"><button id="cancel-verify-controller" type="button">Cancelar</button><button id="confirm-verify-controller" type="button" class="primary">Ya apagué el mando · Verificar</button></div></dialog>
 <p id="setup-notice" role="status"></p>
 <dialog id="maintenance-dialog" aria-labelledby="maintenance-title">
@@ -331,6 +334,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#cancel-verify-controller").onclick = () => this.q("#verify-controller-dialog").close();
     this.q("#confirm-verify-controller").onclick = () => this.verifySetupController();
     this.q("#save-switch").onclick = () => this.saveSwitch();
+    this.q("#retry-dashboard").onclick = () => this.createDashboard();
     this.q("#setup-start").onclick = async () => {
       const result=this.q("#setup-power-result");
       result.textContent="Solicitando encendido…";
@@ -762,15 +766,75 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     try{
       const answer=await this.ha.callService("ps5_connect","save_switch",
         {entry_id:this.cfg.entry,switch_entity_id},undefined,true,true);
-      if(this.serviceResult(answer)?.switch_entity_id!==switch_entity_id)
+      const result=this.serviceResult(answer);
+      if(result?.switch_entity_id!==switch_entity_id)
         throw new Error("La elección guardada no coincide");
       this.setupStored={...(this.setupStored||{}),switch_entity_id,switch_configured:true};
       this.setupChoice={...(this.setupChoice||{}),switch_entity_id};
       this.q("#save-switch-status").textContent="Enchufe guardado.";
-      if(this.suggestedSetupStep()==="summary")this.showSetupStep("summary");
+      if(this.suggestedSetupStep()==="summary"){
+        this.showSetupStep("summary");
+        if(result.dashboard_ready===true&&this.cfg.dashboard)await this.createDashboard();
+      }
     }catch{
       this.q("#save-switch-status").textContent="No se pudo guardar el enchufe. Comprueba que sigue disponible.";
     }finally{this.setupSwitchSaving=false;this.validateSetup();}
+  }
+  async createDashboard(){
+    // Only the final save or an explicit retry can create a Lovelace dashboard.
+    const {dashboard,entry,player,library,setup,art,start_button}=this.cfg;
+    if(!dashboard||!this.ha.user?.is_admin||this.setupStep!=="summary"||this.creatingDashboard)return;
+    const {path:url_path,title,module}=dashboard;
+    const status=this.q("#dashboard-status"),retry=this.q("#retry-dashboard"),link=this.q("#dashboard-link");
+    this.creatingDashboard=true;
+    retry.hidden=link.hidden=true;
+    status.textContent="Preparando el tablero de PS5 Connect…";
+    try{
+      const call=(type,data={})=>this.ha.callWS({type,...data});
+      const dashboards=await call("lovelace/dashboards/list");
+      const existing=dashboards.find(item=>item.url_path===url_path);
+      let saved=false;
+      if(existing){
+        let config;
+        try{config=await call("lovelace/config",{url_path});}
+        catch(error){
+          // Resume an interrupted first save only for an empty dashboard we just created.
+          if(error?.code!=="config_not_found"||!existing.id||existing.id!==this.pendingDashboard)throw error;
+        }
+        if(config!==undefined){
+          saved=config.views?.some(view=>view.cards?.some(card=>
+            card.type==="custom:ps5-connect-panel"&&card.entry===entry));
+          if(!saved){
+            status.textContent="Otro tablero ya usa esa dirección. Se conservó su contenido.";
+            return;
+          }
+        }
+      }
+      const resources=await call("lovelace/resources");
+      const resource=resources.find(item=>item.url.split("?")[0]===module.split("?")[0]);
+      if(!resource){
+        await call("lovelace/resources/create",{res_type:"module",url:module});
+      }else if(resource.id&&resource.url!==module){
+        await call("lovelace/resources/update",{resource_id:resource.id,url:module});
+      }
+      if(!existing){
+        const created=await call("lovelace/dashboards/create",{
+          url_path,title,icon:"mdi:sony-playstation",show_in_sidebar:true,require_admin:false});
+        this.pendingDashboard=created.id;
+      }
+      if(!saved){
+        const card={type:"custom:ps5-connect-panel",entry,player,library,setup,art,start_button};
+        const config={views:[{type:"panel",title,path:"biblioteca",cards:[card]}]};
+        await call("lovelace/config/save",{url_path,config});
+      }
+      this.pendingDashboard=null;
+      status.textContent="Tablero de PS5 Connect disponible.";
+      link.href="/"+url_path;
+      link.hidden=false;
+    }catch{
+      status.textContent="Configuración guardada. No se pudo preparar el tablero de Home Assistant.";
+      retry.hidden=false;
+    }finally{this.creatingDashboard=false;}
   }
   async prepareSetupUser(){
     this.validateSetup();

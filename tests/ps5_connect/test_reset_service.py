@@ -88,6 +88,22 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
                      str(SOURCE), "exec"), self.ns)
         self.handle = self.ns["handle"]
 
+    async def test_dashboard_requires_valid_saved_choices_and_visible_panel(self):
+        self.entry.runtime_data.library = {"source": "remote_play", "incomplete": False}
+        self.ns["validate_switch_choice"] = Mock(return_value="")
+        self.ns["panel_ready"] = Mock(return_value=True)
+        request = SimpleNamespace(service="save_switch", data={"switch_entity_id": ""})
+        result = await self.handle(request)
+        self.assertTrue(result["dashboard_ready"])
+        self.ns["panel_ready"].assert_called_once_with(
+            dict(self.entry.options, setup_switch_entity_id=""),
+            paired=False, library=self.entry.runtime_data.library)
+        self.ns["panel_ready"].return_value = False
+        self.assertFalse((await self.handle(request))["dashboard_ready"])
+        self.ns["panel_ready"].return_value = True
+        self.entry.options["show_panel"] = False
+        self.assertFalse((await self.handle(request))["dashboard_ready"])
+
     async def test_no_jailbreak_launch_uses_confirmed_scan_title(self):
         self.entry.options.update(setup_has_jailbreak=False,
                                   setup_rp_profile="profile")

@@ -47,6 +47,88 @@ function wizard(route = true) {
   return panel;
 }
 
+function dashboardWizard() {
+  const p = wizard();
+  const dashboard = {path: "dashboard-ps5-connect", title: "PS5 Connect",
+    module: "/ps5-connect-static/ps5-connect-panel.js?v=0.3.21"};
+  Object.assign(p.cfg, {player: "media_player.console", library: "sensor.games",
+    setup: "sensor.setup", art: "/ps5-connect-art", start_button: null, dashboard});
+  p.setupStep = "switch";
+  p.validateSetup = () => {};
+  p.suggestedSetupStep = () => "summary";
+  p.ha.callService = async () => ({response: {switch_entity_id: "", dashboard_ready: true}});
+  const state = {dashboards: [{url_path: "dashboard-ps5upload"}], resources: [], writes: []};
+  p.ha.callWS = async msg => {
+    if (msg.type === "lovelace/dashboards/list") return state.dashboards;
+    if (msg.type === "lovelace/resources") return state.resources;
+    if (msg.type === "lovelace/config") {
+      if (!state.config) throw {code: "config_not_found"};
+      return state.config;
+    }
+    state.writes.push(msg);
+    if (msg.type === "lovelace/resources/create") state.resources.push({url: msg.url, id: "module"});
+    if (msg.type === "lovelace/dashboards/create") {
+      const item = {...msg, id: "board"};
+      state.dashboards.push(item);
+      return item;
+    }
+    if (msg.type === "lovelace/config/save") {
+      if (state.failSave) throw new Error("interrupted");
+      state.config = msg.config;
+    }
+  };
+  return {p, state, dashboard};
+}
+
+test("only a successful final save creates one Lovelace library for this console", async () => {
+  const {p, state, dashboard} = dashboardWizard();
+  await p.createDashboard();
+  p.showSetupStep("summary");
+  assert.deepEqual(state.writes, []);
+  p.setupStep = "switch";
+  await p.saveSwitch();
+  assert.deepEqual(state.writes.map(m => m.type), [
+    "lovelace/resources/create", "lovelace/dashboards/create", "lovelace/config/save"]);
+  assert.equal(state.resources[0].url, dashboard.module);
+  assert.equal(state.dashboards[1].show_in_sidebar, true);
+  assert.equal(state.dashboards[1].title, "PS5 Connect");
+  assert.equal(state.writes[2].url_path, dashboard.path);
+  const [view] = state.config.views;
+  assert.equal(view.type, "panel");
+  assert.equal(view.path, "biblioteca");
+  const {dashboard: ignored, ...card} = p.cfg;
+  assert.deepEqual(view.cards, [{type: "custom:ps5-connect-panel", ...card}]);
+  assert.equal(p.q("#dashboard-link").href, "/dashboard-ps5-connect");
+  await p.saveSwitch();
+  assert.equal(state.writes.length, 3);
+});
+
+test("incomplete setup and an occupied dashboard path never write Lovelace data", async () => {
+  const {p, state, dashboard} = dashboardWizard();
+  p.ha.callService = async () => ({response: {switch_entity_id: "", dashboard_ready: false}});
+  await p.saveSwitch();
+  assert.deepEqual(state.writes, []);
+  state.dashboards.push({url_path: dashboard.path, id: "other"});
+  state.config = {views: [{cards: [{type: "custom:ps5-connect-panel", entry: "other"}]}]};
+  await p.createDashboard();
+  assert.match(p.q("#dashboard-status").textContent, /conservó/);
+  assert.deepEqual(state.writes, []);
+});
+
+test("a failed library save can be retried without duplicating the dashboard or switch save", async () => {
+  const {p, state} = dashboardWizard();
+  state.failSave = true;
+  await p.saveSwitch();
+  assert.equal(p.setupStep, "summary");
+  assert.equal(p.q("#retry-dashboard").hidden, false);
+  assert.equal(p.q("#save-switch-status").textContent, "Enchufe guardado.");
+  state.failSave = false;
+  await p.createDashboard();
+  assert.equal(state.writes.length, 4);
+  assert.equal(state.writes[3].type, "lovelace/config/save");
+  assert.equal(p.q("#dashboard-link").hidden, false);
+});
+
 test("the plug picker prioritizes connected console switches and preserves the selection", () => {
   const panel = wizard();
   const select = panel.q("#setup-switch");

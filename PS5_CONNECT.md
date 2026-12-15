@@ -26,6 +26,8 @@ El mando en vivo pide confirmar que el mando físico está apagado, abre una sol
 
 La prueba final del asistente pide apagar la consola y se habilita cuando DDP no la detecta encendida ni en reposo y existe un método de encendido configurado. La salida desde reposo se informa por separado y no marca como superada la prueba desde apagado.
 
+Desde la integración 0.3.21, al guardar la elección del enchufe con una configuración válida, el asistente de administrador crea el tablero **PS5 Connect** en Lovelace. La vista de biblioteca utiliza las entidades de esa consola y conserva las condiciones de encendido del panel. El tablero sustituye al acceso del asistente en la barra lateral y la ruta original sigue disponible. Si otro tablero ocupa la dirección, el asistente conserva su contenido. Abrir el panel o reiniciar Home Assistant no crea tableros. La creación y el reintento se probaron con respuestas simuladas.
+
 ## Estructura
 
 - [`ps5_connect/`](ps5_connect/) contiene la app de HAOS, el servicio DDP y el cliente local de Uso a distancia. El código `rp` y su licencia GPL-3.0 están documentados en [`third_party/README.md`](ps5_connect/third_party/README.md).

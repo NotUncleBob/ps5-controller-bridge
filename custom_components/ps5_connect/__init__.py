@@ -25,7 +25,7 @@ from .host_client import prepare_controller_usb
 from .profiles import activate_user, generate_pin, prepare_user, profile_users, users_with_avatars, read_pin_status
 from .release_status import ReleaseStatus
 from .ps5upload_start import start_ps5upload
-from .setup import controller_usb_status, setup_status, validate_equipment, validate_setup, validate_switch_choice, validate_title_choice, validate_user_choice, verified_catalog_titles
+from .setup import controller_usb_status, panel_ready, setup_status, validate_equipment, validate_setup, validate_switch_choice, validate_title_choice, validate_user_choice, verified_catalog_titles
 from .setup_backup import attach_remote_play_backup, load_backup_bundle, reset_values, save_verified_backup
 from .slow_catalog import from_remote_play
 
@@ -462,10 +462,11 @@ async def async_setup(hass, config):
                             hass.states.get(entity_id), "state", None) in ("on", "off"))
                 except ValueError as exc:
                     raise HomeAssistantError(str(exc)) from exc
-                hass.config_entries.async_update_entry(
-                    entry, options={**entry.options,
-                                    "setup_switch_entity_id": switch_entity_id})
-                return {"switch_entity_id": switch_entity_id}
+                options = {**entry.options, "setup_switch_entity_id": switch_entity_id}
+                hass.config_entries.async_update_entry(entry, options=options)
+                return {"switch_entity_id": switch_entity_id,
+                        "dashboard_ready": options.get("show_panel", True) and panel_ready(
+                            options, paired=engine is not None, library=coordinator.library)}
             if name == "save_title":
                 if entry.options.get("setup_has_jailbreak") is not True:
                     raise HomeAssistantError("Choose the jailbreak setup route first")
