@@ -80,17 +80,24 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(setup.panel_ready(dict(options, setup_uid=8), paired=True, library=None))
         self.assertFalse(setup.panel_ready({}, paired=True, library=None))
 
-    def test_saved_usb_pad_needs_switch_and_console_setup_but_does_not_enable_bluetooth(self):
+    def test_usb_pad_alone_cannot_complete_setup_without_verified_bluetooth(self):
         options = {"setup_controller_type": "dualshock4", "setup_usb_controller": "ds4-usb",
                    "setup_has_jailbreak": True, "setup_rp_profile": "user_7",
                    "setup_uid": 7, "setup_title_id": "PPSA00001", "setup_title_name": "Installed"}
         self.assertFalse(setup.panel_ready(options, paired=True, library=None))
         options["setup_switch_entity_id"] = ""
-        self.assertTrue(setup.panel_ready(options, paired=True, library=None))
+        self.assertFalse(setup.panel_ready(options, paired=True, library=None))
         self.assertFalse(setup.setup_status(options)["controller_verified"])
         for invalid in (None, "", "../pad", False):
-            self.assertFalse(setup.panel_ready(dict(options, setup_usb_controller=invalid),
+            self.assertFalse(setup.panel_ready(dict(options, setup_bt_controller=invalid,
+                                                     setup_bt_verified=True),
                                                paired=True, library=None))
+        self.assertFalse(setup.panel_ready(dict(options, setup_bt_controller="ds4-bt",
+                                                 setup_bt_verified=False),
+                                           paired=True, library=None))
+        self.assertTrue(setup.panel_ready(dict(options, setup_bt_controller="ds4-bt",
+                                                setup_bt_verified=True),
+                                          paired=True, library=None))
         self.assertFalse(setup.panel_ready(dict(options, setup_controller_type="dualsense"),
                                            paired=True, library=None))
 
@@ -101,6 +108,13 @@ class SetupTests(unittest.TestCase):
         for library in (None, {"source": "remote_play", "incomplete": True},
                         {"source": "ava1", "incomplete": False}):
             self.assertFalse(setup.panel_ready(options, paired=False, library=library))
+        self.assertFalse(setup.panel_ready(options, paired=False,
+                                          library={"source": "remote_play", "incomplete": False}))
+        self.assertFalse(setup.panel_ready(
+            dict(options, setup_bt_controller="ds4-bt", setup_bt_verified=True), paired=False,
+            library={"source": "remote_play", "incomplete": False}))
+        options.update(setup_controller_type="dualsense", setup_bt_controller="dual",
+                       setup_bt_verified=True)
         self.assertTrue(setup.panel_ready(options, paired=False,
                                          library={"source": "remote_play", "incomplete": False}))
 
@@ -108,7 +122,7 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(setup.validate_equipment(True, "dualsense"),
                          {"has_jailbreak": True, "controller_type": "dualsense"})
         for mode, controller in ((None, "dualsense"), ("yes", "dualsense"),
-                                 (False, "unknown")):
+                                 (False, "unknown"), (True, "none")):
             with self.subTest(mode=mode, controller=controller):
                 with self.assertRaises(ValueError):
                     setup.validate_equipment(mode, controller)

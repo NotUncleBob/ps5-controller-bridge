@@ -940,7 +940,7 @@ async def async_setup(hass, config):
         elif name == "save_equipment":
             fields[vol.Required("has_jailbreak")] = bool
             fields[vol.Required("controller_type")] = vol.In(
-                ["dualshock4", "dualsense", "existing", "none"])
+                ["dualshock4", "dualsense", "existing"])
         elif name == "start_ps5upload":
             fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
         elif name == "start_slow_scan":

@@ -10,7 +10,7 @@ Los módulos ava_client.py, ava_wire.py, ava_crypto.py, covers.py, profiles.py y
 
 ## Estado de instalación
 
-La integración 0.3.31 incluye la limpieza al eliminar una entrada y reutiliza la sesión Bluetooth entre llamadas rápidas a `remote.send_command`. El envío de botones Bluetooth no consulta DDP; el sensor de estado conserva su sondeo DDP independiente. Las acciones de juegos en el panel requieren PS5Upload, pero no bloquean el mando Bluetooth. La app `local_ps5_connect` 0.3.24 está activa. La PS5 no respondió a ping/DDP y AVA1 expiró durante la comprobación del catálogo. Los demás títulos y usuarios aparecerán cuando la API vuelva a responder. El sensor de energía indica `off` por ausencia de respuesta, con `off_is_inferred: true` y `off_confirmed: false`. El mando visual y el envío de botones siguen pendientes de validación con hardware real.
+La integración 0.3.32 incluye la limpieza al eliminar una entrada, reutiliza la sesión Bluetooth entre llamadas rápidas a `remote.send_command` y exige verificar la identidad Bluetooth para completar el asistente. Al guardar el mando por USB, el asistente pasa directamente a la verificación Bluetooth; el registro USB por sí solo no completa el alta. El envío de botones Bluetooth no consulta DDP; el sensor de estado conserva su sondeo DDP independiente. Las acciones de juegos en el panel requieren PS5Upload, pero no bloquean el mando Bluetooth. La app `local_ps5_connect` 0.3.24 está activa. La revisión 0.3.32 validó el flujo de alta y no envió pulsaciones al mando físico; el mando visual y el envío de botones siguen pendientes de validación con hardware real.
 
 ## Desinstalación
 

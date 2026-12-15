@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 SWITCH_ENTITY = re.compile(r"switch\.[a-z0-9_]+\Z")
-CONTROLLER_TYPES = frozenset({"dualshock4", "dualsense", "existing", "none"})
+CONTROLLER_TYPES = frozenset({"dualshock4", "dualsense", "existing"})
 USB_MODELS = {"05c4": "dualshock4", "09cc": "dualshock4", "0ce6": "dualsense"}
 
 
@@ -45,13 +45,12 @@ def panel_ready(options: Mapping, *, paired: bool, library: Mapping | None) -> b
             or not isinstance(switch, str) or (switch and not SWITCH_ENTITY.fullmatch(switch))
             or not isinstance(profile, str) or not profile):
         return False
-    # A saved USB setup permits using the panel. Power actions still require
-    # their own verified Bluetooth record, independently of panel access.
-    usb = options.get("setup_usb_controller")
-    usb_saved = (controller == "dualshock4" and isinstance(usb, str)
-                 and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", usb))
-    if controller != "none" and not usb_saved and not (
-            options.get("setup_bt_controller") and options.get("setup_bt_verified") is True):
+    # USB capture identifies the physical controller but does not verify its
+    # Bluetooth identity. The setup is complete only after that verification.
+    bluetooth_controller = options.get("setup_bt_controller")
+    if (not isinstance(bluetooth_controller, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", bluetooth_controller)
+            or options.get("setup_bt_verified") is not True):
         return False
     if not route:
         return bool(library and library.get("source") == "remote_play"
