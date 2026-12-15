@@ -88,6 +88,43 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
                      str(SOURCE), "exec"), self.ns)
         self.handle = self.ns["handle"]
 
+    async def test_pairing_refreshes_existing_entities_without_unloading_wizard(self):
+        self.ns["AvaClient"] = Mock()
+        self.entry.data = {"console": "192.168.1.50", "transport": "ava1"}
+        coordinator = self.entry.runtime_data
+        paired = {"paired": True, "identity": "aa", "peer": "bb"}
+        self.pairing_manager.begin = AsyncMock(return_value=paired)
+        self.pairing_manager.finish = AsyncMock(return_value=paired)
+        updates = self.hass.config_entries.async_update_entry
+        for service in ("begin_ava_pairing", "finish_ava_pairing"):
+            with self.subTest(service=service):
+                coordinator.engine = None
+                coordinator.next_scan = 999
+                coordinator.async_request_refresh.reset_mock()
+                updates.reset_mock()
+                client = self.ns["AvaClient"].return_value
+                async def refresh():
+                    self.assertIs(self.entry.runtime_data, coordinator)
+                    self.assertIs(coordinator.engine, client)
+                    self.assertEqual(coordinator.next_scan, 0)
+                    updates.assert_called_once_with(
+                        self.entry, data={**self.entry.data, "identity": "aa", "peer": "bb"})
+                coordinator.async_request_refresh.side_effect = refresh
+                answer = await self.handle(SimpleNamespace(service=service, data={"code": "123456"}))
+                self.assertEqual(answer, {"paired": True})
+                coordinator.async_request_refresh.assert_awaited_once()
+                self.hass.config_entries.async_reload.assert_not_awaited()
+
+    async def test_waiting_for_code_leaves_the_open_wizard_unchanged(self):
+        pending = {"paired": False, "code_required": True}
+        self.pairing_manager.begin = AsyncMock(return_value=pending)
+        result = await self.handle(SimpleNamespace(service="begin_ava_pairing", data={}))
+        self.assertEqual(result, pending)
+        self.assertIsNone(self.entry.runtime_data.engine)
+        self.entry.runtime_data.async_request_refresh.assert_not_awaited()
+        self.hass.config_entries.async_update_entry.assert_not_called()
+        self.hass.config_entries.async_reload.assert_not_awaited()
+
     async def test_dashboard_requires_valid_saved_choices_and_visible_panel(self):
         self.entry.runtime_data.library = {"source": "remote_play", "incomplete": False}
         self.ns["validate_switch_choice"] = Mock(return_value="")

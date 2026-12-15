@@ -194,23 +194,24 @@ async def async_setup(hass, config):
                 async with coordinator.bootstrap_lock:
                     return await start_ps5upload(
                         async_get_clientsession(hass), entry.data["console"])
-            if name == "begin_ava_pairing":
-                if engine is not None:
-                    raise HomeAssistantError("PS5Upload is already paired; use reconfigure to pair again")
-                result = await pairing_manager.begin(entry.entry_id, entry.data["console"])
-                if result["paired"]:
-                    data = {**entry.data, "identity": result["identity"],
-                            "peer": result["peer"]}
-                    hass.config_entries.async_update_entry(entry, data=data)
-                    await hass.config_entries.async_reload(entry.entry_id)
-                    return {"paired": True}
-                return result
-            if name == "finish_ava_pairing":
-                result = await pairing_manager.finish(entry.entry_id, call.data["code"])
+            if name in ("begin_ava_pairing", "finish_ava_pairing"):
+                if name == "begin_ava_pairing":
+                    if engine is not None:
+                        raise HomeAssistantError("PS5Upload is already paired; use reconfigure to pair again")
+                    result = await pairing_manager.begin(entry.entry_id, entry.data["console"])
+                    if not result["paired"]:
+                        return result
+                else:
+                    result = await pairing_manager.finish(entry.entry_id, call.data["code"])
                 data = {**entry.data, "identity": result["identity"],
                         "peer": result["peer"]}
+                # Reloading unregisters the active wizard route. All entities already
+                # share this coordinator, so refresh their data in place.
+                client = AvaClient(data["console"], data["identity"], data["peer"])
                 hass.config_entries.async_update_entry(entry, data=data)
-                await hass.config_entries.async_reload(entry.entry_id)
+                coordinator.engine = client
+                coordinator.next_scan = 0
+                await coordinator.async_request_refresh()
                 return {"paired": True}
             if name == "reset_setup":
                 archives = []
