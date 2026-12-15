@@ -47,6 +47,43 @@ function wizard(route = true) {
   return panel;
 }
 
+test("the plug picker prioritizes connected console switches and preserves the selection", () => {
+  const panel = wizard();
+  const select = panel.q("#setup-switch");
+  panel.validateSetup = () => {};
+  panel.setupOption = (value, label, disabled = false) => ({value, label, disabled});
+  select.replaceChildren = (...options) => { select.options = options; };
+  select.append = option => select.options.push(option);
+  const item = (id, name, state) => ({
+    entity_id: "switch." + id, attributes: {friendly_name: name}, state
+  });
+  panel.ha.states = {
+    screen: item("display", "Display", "on"),
+    offline: item("ps5_slim", "A PS5", "unavailable"),
+    light: item("light", "Luz", "unknown"),
+    plug: item("ps5_pro_plug", "PS5 Pro Plug", "off"),
+    socket: item("play_station", "Toma", "on"),
+    console: item("console", "Mi pLaYsTaTiOn", "off"),
+    room: item("room", "Sala PLEY", "on"),
+    tv: item("tv", "Sala Play", "on"),
+    ignored: {entity_id: "light.ps5", state: "on"}
+  };
+  panel.renderSetupSwitches();
+  assert.deepEqual(select.options.map(o => o.value), [
+    "switch.console", "switch.ps5_pro_plug", "switch.tv", "switch.room", "switch.play_station",
+    "", "switch.display", "switch.ps5_slim", "switch.light"
+  ]);
+  assert.equal(select.value, "");
+  assert.equal(panel.setupSwitchCount, 6);
+  assert.deepEqual(select.options.filter(o => o.disabled).map(o => o.value),
+    ["switch.ps5_slim", "switch.light"]);
+  panel.setupChoice.switch_entity_id = "switch.display";
+  panel.ha.states.offline.state = "off";
+  panel.renderSetupSwitches();
+  assert.equal(select.options[0].value, "switch.ps5_slim");
+  assert.equal(select.value, "switch.display");
+});
+
 for (const route of [true, false]) {
   const next = route ? "application" : "library";
   test("pairing advances to " + next + " without opening a session", async () => {

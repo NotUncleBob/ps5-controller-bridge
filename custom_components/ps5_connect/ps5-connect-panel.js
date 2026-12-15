@@ -1,5 +1,7 @@
 // Same-origin thumbnail cache. Keep decoded covers small enough for mobile browsers.
 const COVER_TTL = 90 * 86400000;
+// Treat separators in HA entity IDs like spaces, without matching "display".
+const PS5_SWITCH = /(?:^|[^\p{L}\p{N}])(?:ps[\s_.-]*5(?:[\s_.-]*(?:pro|slim))?|pl[ae]y(?:[\s_.-]*station)?(?:[\s_.-]*5)?)(?![\p{L}\p{N}])/iu;
 const artwork = new Map();
 const jobs = [];
 let active = 0;
@@ -655,24 +657,28 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     return option;
   }
   renderSetupSwitches(force=false){
-    const rows=Object.values(this.ha?.states||{}).filter(item=>item.entity_id?.startsWith("switch."))
-      .sort((a,b)=>(a.attributes?.friendly_name||a.entity_id).localeCompare(
-        b.attributes?.friendly_name||b.entity_id,"es"));
+    const rows=Object.values(this.ha?.states||{}).filter(item=>item.entity_id?.startsWith("switch."));
     const signature=JSON.stringify(rows.map(item=>[item.entity_id,item.attributes?.friendly_name,item.state]));
     if(!force&&signature===this.setupSwitchSignature)return;
     this.setupSwitchSignature=signature;
     const select=this.q("#setup-switch"),chosen=this.setupChoice?.switch_entity_id||"";
-    select.replaceChildren(this.setupOption("","Sin enchufe"));
-    for(const item of rows){
-      const available=["on","off"].includes(item.state);
-      select.append(this.setupOption(item.entity_id,
-        (item.attributes?.friendly_name||item.entity_id)+" · "+item.entity_id+
-        (available?"":" · Sin conexión"),!available));
-    }
-    if(chosen&&!rows.some(item=>item.entity_id===chosen))
+    const switches=rows.map(item=>{
+      const id=item.entity_id,name=item.attributes?.friendly_name||id;
+      const available=item.state==="on"||item.state==="off";
+      const preferred=PS5_SWITCH.test(name)||PS5_SWITCH.test(id);
+      return {id,name,available,preferred};
+    }).sort((a,b)=>b.available-a.available||b.preferred-a.preferred||
+      a.name.localeCompare(b.name,"es",{sensitivity:"base",numeric:true})||a.id.localeCompare(b.id));
+    const options=switches.map(({id,name,available})=>
+      this.setupOption(id,name+" · "+id+(available?"":" · Sin conexión"),!available));
+    // Keep the default choice next to the top matches on mobile, without selecting a plug.
+    const top=switches.filter(item=>item.available&&item.preferred).length;
+    options.splice(top,0,this.setupOption("","Sin enchufe"));
+    select.replaceChildren(...options);
+    if(chosen&&!switches.some(item=>item.id===chosen))
       select.append(this.setupOption(chosen,"Ya no disponible · "+chosen,true));
     select.value=chosen;
-    this.setupSwitchCount=rows.filter(item=>["on","off"].includes(item.state)).length;
+    this.setupSwitchCount=switches.filter(item=>item.available).length;
     this.q("#setup-switch-count").textContent=this.setupSwitchCount+" interruptor"+
       (this.setupSwitchCount===1?" disponible.":"es disponibles.");
     this.validateSetup();
