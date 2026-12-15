@@ -162,6 +162,8 @@ class AppTests(unittest.TestCase):
         token = "a" * 32
         try:
             with mock.patch.object(server, "configured_ip", return_value="192.168.1.50"), \
+                    mock.patch.object(server.ddp, "query",
+                                      side_effect=AssertionError("Bluetooth routes must not query DDP")) as ddp_query, \
                     mock.patch.object(server.BLUETOOTH_LIVE, "open", return_value={
                         "session_id": token, "name": "ds4", "type": "dualshock4",
                         "remaining_seconds": 20}) as opened, \
@@ -169,6 +171,12 @@ class AppTests(unittest.TestCase):
                         "sent": True, "button": "left", "remaining_seconds": 18}) as pressed, \
                     mock.patch.object(server.BLUETOOTH_LIVE, "close", return_value={
                         "closed": True, "adapter_restored": True}) as closed:
+                with self.assertRaises(HTTPError) as mismatch:
+                    post("/api/bt/live/open", {"console_ip": "192.168.1.51",
+                                                "name": "ds4", "confirmed": True})
+                self.assertEqual(mismatch.exception.code, 400)
+                mismatch.exception.close()
+                opened.assert_not_called()
                 session = post("/api/bt/live/open", {"console_ip": "192.168.1.50",
                                                     "name": "ds4", "confirmed": True})
                 self.assertEqual(session["session_id"], token)
@@ -183,6 +191,7 @@ class AppTests(unittest.TestCase):
                     post("/api/bt/live/press", {"session_id": token, "button": "left"})
                 self.assertEqual(denied.exception.code, 403)
                 denied.exception.close()
+                ddp_query.assert_not_called()
         finally:
             httpd.shutdown()
             httpd.server_close()
