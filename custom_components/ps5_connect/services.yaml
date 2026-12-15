@@ -32,6 +32,32 @@ start_slow_scan:
 slow_scan_status:
   name: Remote Play title scan status
   description: Read progress of the gradual Remote Play scan. Administrator only.
+bluetooth_status:
+  name: Bluetooth controller readiness
+  description: Check a saved controller identity without returning key material. Administrator only.
+  fields:
+    name:
+      name: Controller identity
+      required: false
+      selector:
+        text:
+verify_bluetooth:
+  name: Verify Bluetooth controller
+  description: With the physical controller turned off, authenticate a saved identity and restore the adapter. Administrator only.
+  fields:
+    name:
+      name: Controller identity
+      required: true
+      selector:
+        text:
+    confirmed:
+      name: Physical controller is off
+      required: true
+      selector:
+        boolean:
+start_bluetooth:
+  name: Turn on the console with Bluetooth
+  description: Use the verified controller identity to wake the configured console and wait for its response. Administrator only.
 running_games:
   name: Running games
   description: List running applications.

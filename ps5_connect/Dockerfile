@@ -3,8 +3,13 @@ FROM ghcr.io/home-assistant/base:3.24
 
 ARG CHIAKI_COMMIT=43728af2e639fecb8a7af1cd68c29820a40de973
 
-RUN apk add --no-cache python3 ffmpeg-libavcodec ffmpeg-libswscale ffmpeg-libavutil \
+RUN apk add --no-cache python3 py3-pip dbus ffmpeg-libavcodec ffmpeg-libswscale ffmpeg-libavutil \
     opus openssl tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-spa
+
+RUN python3 -m venv /opt/ps5ctl \
+ && /opt/ps5ctl/bin/pip install --no-cache-dir bumble==0.0.236
+
+ENV PATH="/opt/ps5ctl/bin:$PATH" PYTHONPATH="/app/host"
 
 COPY third_party/rp /src/rp
 COPY third_party/RP-LICENSE-GPL-3.0.txt /licenses/RP-LICENSE-GPL-3.0.txt
@@ -26,6 +31,8 @@ RUN apk add --no-cache --virtual .rp-build build-base cmake git pkgconf ffmpeg-d
  && apk del .rp-build
 
 COPY host /app/host
+COPY third_party/ps5ctl /app/host/ps5ctl
+COPY third_party/PS5CTL-LICENSE-GPL-3.0.txt /licenses/PS5CTL-LICENSE-GPL-3.0.txt
 COPY run.sh /app/run.sh
 RUN chmod 755 /app/run.sh
 RUN PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app/host python3 -m unittest discover -s /app/host/tests

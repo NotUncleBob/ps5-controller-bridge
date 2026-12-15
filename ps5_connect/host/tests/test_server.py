@@ -252,6 +252,40 @@ class AppTests(unittest.TestCase):
             httpd.server_close()
             worker.join(timeout=3)
 
+    def test_bluetooth_start_retries_recovery_notice_once_and_confirms_remote_play(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        url = f"http://127.0.0.1:{httpd.server_port}/api/bt/start"
+        body = {"console_ip": "192.168.1.8", "name": "DS4.Main",
+                "profile": "user_7", "title": None, "language": "spa"}
+        try:
+            with (mock.patch.object(server, "configured_ip", return_value="192.168.1.8"),
+                  mock.patch.object(server.BLUETOOTH_POWER, "start", return_value={
+                      "on": True, "source": "bluetooth_wake", "controller": "DS4.Main"}) as start,
+                  mock.patch.object(server.BLUETOOTH_POWER,
+                                    "dismiss_recovery_notice", return_value={"cross_sent": True}) as cross,
+                  mock.patch.object(server.RemotePlay, "confirm_home", side_effect=[
+                      server.RemotePlayActionError("Console login screen", "no_session"),
+                      {"confirmed": True}]) as home):
+                with urlopen(Request(url, data=json.dumps(body).encode()), timeout=3) as response:
+                    result = json.load(response)
+            self.assertTrue(result["remote_play_confirmed"])
+            self.assertFalse(result["application_opened"])
+            start.assert_called_once_with("192.168.1.8", "DS4.Main")
+            cross.assert_called_once_with("DS4.Main")
+            self.assertEqual(home.call_count, 2)
+            httpd.ingress = True
+            with self.assertRaises(HTTPError) as denied:
+                urlopen(Request(url, data=json.dumps(body).encode()), timeout=3)
+            self.assertEqual(denied.exception.code, 403)
+            denied.exception.close()
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
     def test_removal_requires_confirmation_and_returns_backup_reference(self):
         httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         httpd.ingress = False
@@ -338,6 +372,35 @@ class SlowLibraryTests(unittest.TestCase):
                 scanner.titles("profile", "192.168.1.61")
             self.assertEqual(scanner.titles("profile", "192.168.1.60"),
                              {"titles": [], "complete": True})
+
+
+class RemotePlayControlTests(unittest.TestCase):
+    def test_recovery_notice_is_classified_for_a_single_retry(self):
+        client = server.RemotePlay(Path("/data/remote_play"), "/usr/local/bin/rp")
+        remote = sys.modules[server.RemotePlay.__module__]
+        with (mock.patch.object(client, "profiles", return_value=["profile"]),
+              mock.patch.object(Path, "is_symlink", return_value=False),
+              mock.patch.object(Path, "open", mock.mock_open()),
+              mock.patch.object(remote.fcntl, "flock"),
+              mock.patch.object(remote.subprocess,
+                                "run", return_value=SimpleNamespace(
+                                    returncode=1, stderr="rp: la consola no abrió la sesión"))):
+            with self.assertRaises(server.RemotePlayActionError) as denied:
+                client.confirm_home("192.168.1.60", "profile", "spa")
+        self.assertEqual(denied.exception.code, "no_session")
+
+    def test_title_open_uses_paired_profile_and_literal_title(self):
+        client = server.RemotePlay(Path("/data/remote_play"), "/usr/local/bin/rp")
+        remote = sys.modules[server.RemotePlay.__module__]
+        with (mock.patch.object(client, "profiles", return_value=["profile"]),
+              mock.patch.object(Path, "is_symlink", return_value=False),
+              mock.patch.object(Path, "open", mock.mock_open()),
+              mock.patch.object(remote.fcntl, "flock"),
+              mock.patch.object(remote.subprocess, "run", return_value=SimpleNamespace(
+                  returncode=0, stderr="")) as run):
+            self.assertTrue(client.open_title("192.168.1.60", "profile", "Game One")["confirmed"])
+        self.assertEqual(run.call_args.args[0], ["/usr/local/bin/rp", "-v", "--host",
+                                                   "192.168.1.60", "profile", "open", "game", "Game One"])
 
 
 if __name__ == "__main__":

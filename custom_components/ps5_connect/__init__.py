@@ -20,7 +20,7 @@ from .ava_wire import PairingError
 from .catalog import retain_titles
 from .covers import fetch_icon, missing_icons, save_icon
 from .dashboard import register_assets, schedule_panel
-from .host_client import HostConsoleMismatch, HostError, archive_controller, check_controller_backups, controller_profiles, pair_remote_play, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_slow_scan, wake_from_rest
+from .host_client import HostConsoleMismatch, HostError, archive_controller, bluetooth_status, check_controller_backups, controller_profiles, pair_remote_play, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_bluetooth, start_slow_scan, verify_bluetooth, wake_from_rest
 from .profiles import activate_user, generate_pin, prepare_user, profile_users, users_with_avatars, validate_pin_status
 from .release_status import ReleaseStatus
 from .ps5upload_start import start_ps5upload
@@ -39,6 +39,7 @@ class Coordinator(DataUpdateCoordinator):
         super().__init__(hass, LOGGER, name=DOMAIN, config_entry=entry,
                          update_interval=timedelta(seconds=30))
         self.engine = engine
+        self.console_state = "unknown"
         self.library = None
         self.next_scan = 0
         self.library_lock = asyncio.Lock()
@@ -101,6 +102,12 @@ class Coordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self):
         if self.config_entry.options.get("setup_has_jailbreak") is False:
+            try:
+                host = await self.hass.async_add_executor_job(
+                    require_host_console, self.config_entry.data["console"])
+                self.console_state = host.get("console_state", "unknown")
+            except HostError:
+                self.console_state = "unknown"
             if monotonic() >= self.next_scan:
                 try:
                     await self.refresh_library()
@@ -147,7 +154,8 @@ async def async_setup(hass, config):
         engine = coordinator.engine
         name = call.service
         if name in ("reset_setup", "restore_setup", "archive_controller",
-                    "pair_remote_play", "remove_remote_play", "wake_from_rest"):
+                    "pair_remote_play", "remove_remote_play", "wake_from_rest",
+                    "bluetooth_status", "verify_bluetooth", "start_bluetooth"):
             try:
                 await hass.async_add_executor_job(
                     require_host_console, entry.data["console"])
@@ -155,6 +163,7 @@ async def async_setup(hass, config):
                 raise HomeAssistantError(str(exc)) from exc
         if engine is None and name not in (
                 "setup_status", "save_equipment", "save_switch", "list_games", "start_slow_scan", "slow_scan_status",
+                "bluetooth_status", "verify_bluetooth", "start_bluetooth",
                 "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "pair_remote_play", "remove_remote_play", "wake_from_rest", "check_direct",
                 "reset_setup", "restore_setup", "archive_controller"):
             raise HomeAssistantError("Pair PS5Upload before using console services")
@@ -323,10 +332,16 @@ async def async_setup(hass, config):
                     raise HomeAssistantError(str(exc)) from exc
             if name == "archive_controller":
                 try:
-                    return await hass.async_add_executor_job(
+                    archived = await hass.async_add_executor_job(
                         archive_controller, call.data["name"])
                 except HostError as exc:
                     raise HomeAssistantError(str(exc)) from exc
+                if entry.options.get("setup_bt_controller") == call.data["name"]:
+                    options = dict(entry.options)
+                    options.pop("setup_bt_controller", None)
+                    options.pop("setup_bt_verified", None)
+                    hass.config_entries.async_update_entry(entry, options=options)
+                return archived
             if name == "users":
                 return await users_with_avatars(engine)
             if name == "setup_status":
@@ -367,6 +382,12 @@ async def async_setup(hass, config):
                         "console_state": host.get("console_state", "unknown"),
                         "bluetooth_available": host_capabilities.get("bluetooth") is True,
                         "power_available": host_capabilities.get("power") is True,
+                        "bluetooth_start_available": (
+                            host_capabilities.get("power") is True
+                            and entry.options.get("setup_bt_verified") is True
+                            and any(row["name"] == entry.options.get("setup_bt_controller")
+                                    and row["has_record"] and row["format"] in ("ps5ctl", "bridge")
+                                    for row in controllers)),
                         "remote_play_profile": selected_rp,
                         "remote_play_ready": bool(selected_rp and selected_rp in rp_profiles),
                         "remote_play_profiles": rp_profiles,
@@ -378,10 +399,13 @@ async def async_setup(hass, config):
                         call.data["has_jailbreak"], call.data["controller_type"])
                 except ValueError as exc:
                     raise HomeAssistantError(str(exc)) from exc
-                hass.config_entries.async_update_entry(
-                    entry, options={**entry.options,
-                                    "setup_has_jailbreak": selected["has_jailbreak"],
-                                    "setup_controller_type": selected["controller_type"]})
+                options = {**entry.options,
+                           "setup_has_jailbreak": selected["has_jailbreak"],
+                           "setup_controller_type": selected["controller_type"]}
+                if selected["controller_type"] != entry.options.get("setup_controller_type"):
+                    options.pop("setup_bt_controller", None)
+                    options.pop("setup_bt_verified", None)
+                hass.config_entries.async_update_entry(entry, options=options)
                 coordinator.next_scan = 0
                 coordinator.library = None
                 if selected["has_jailbreak"] is False:
@@ -412,8 +436,10 @@ async def async_setup(hass, config):
                         call.data["title_id"], verified_catalog_titles(catalog))
                 except ValueError as exc:
                     raise HomeAssistantError(str(exc)) from exc
+                chosen = next(row for row in catalog["titles"] if row["title_id"] == title_id)
                 hass.config_entries.async_update_entry(
-                    entry, options={**entry.options, "setup_title_id": title_id})
+                    entry, options={**entry.options, "setup_title_id": title_id,
+                                    "setup_title_name": chosen["title_name"]})
                 return {"title_id": title_id}
             if name == "save_setup":
                 profiles = profile_users(await engine.profile_info())
@@ -505,6 +531,53 @@ async def async_setup(hass, config):
                 return {"reachable": True, "version": engine.version}
             if name == "list_games":
                 return await coordinator.refresh_library(force=True)
+            if name in ("bluetooth_status", "verify_bluetooth", "start_bluetooth"):
+                selected = entry.options.get("setup_bt_controller")
+                controller_name = call.data.get("name", selected)
+                if not controller_name:
+                    raise HomeAssistantError("Choose a saved controller identity first")
+                from .ava_wire import address
+                console_ip, _ = address(entry.data["console"])
+                try:
+                    details = await hass.async_add_executor_job(
+                        bluetooth_status, controller_name)
+                    expected_type = entry.options.get("setup_controller_type")
+                    if expected_type in ("dualsense", "dualshock4") and details["type"] != expected_type:
+                        raise HomeAssistantError("Choose the controller type selected in equipment")
+                    if name == "bluetooth_status":
+                        return details
+                    if name == "verify_bluetooth":
+                        if call.data.get("confirmed") is not True:
+                            raise HomeAssistantError("Confirm that the physical controller is turned off")
+                        result = await hass.async_add_executor_job(
+                            verify_bluetooth, console_ip, controller_name)
+                        hass.config_entries.async_update_entry(
+                            entry, options={**entry.options,
+                                            "setup_bt_controller": controller_name,
+                                            "setup_bt_verified": True})
+                        return result
+                    if (selected != controller_name or
+                            entry.options.get("setup_bt_verified") is not True):
+                        raise HomeAssistantError("Verify the selected Bluetooth identity first")
+                    profile = entry.options.get("setup_rp_profile")
+                    if not profile:
+                        raise HomeAssistantError("Pair Remote Play before testing power-on")
+                    jailbreak = entry.options.get("setup_has_jailbreak") is True
+                    title = entry.options.get("setup_title_name") if jailbreak else None
+                    if jailbreak and not title:
+                        raise HomeAssistantError("Save the jailbreak application again before testing power-on")
+                    language = call.data.get("language", "eng")
+                    result = await hass.async_add_executor_job(
+                        start_bluetooth, console_ip, controller_name, profile, title, language)
+                    if jailbreak and result["source"] != "already_on":
+                        async with coordinator.bootstrap_lock:
+                            result["ps5upload"] = await start_ps5upload(
+                                async_get_clientsession(hass), entry.data["console"])
+                        if coordinator.engine is not None:
+                            await coordinator.async_request_refresh()
+                    return result
+                except HostError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
             if name in ("start_slow_scan", "slow_scan_status"):
                 if entry.options.get("setup_has_jailbreak") is not False:
                     raise HomeAssistantError("Choose the setup route without jailbreak first")
@@ -538,12 +611,12 @@ async def async_setup(hass, config):
         except (EngineError, PairingError) as exc:
             raise HomeAssistantError(str(exc)) from exc
 
-    names = ("check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status",
+    names = ("check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status",
              "launch", "stop", "suspend", "resume", "power")
-    required_response = {"check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status",
+    required_response = {"check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status"}
-    admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "start_slow_scan", "slow_scan_status", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
+    admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
     for name in names:
         fields = {vol.Optional("entry_id"): str}
         if name == "operations":
@@ -558,6 +631,14 @@ async def async_setup(hass, config):
         elif name == "start_ps5upload":
             fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
         elif name == "start_slow_scan":
+            fields[vol.Optional("language", default="eng")] = vol.In(
+                ["eng", "spa", "deu", "fra", "ita", "nld"])
+        elif name == "bluetooth_status":
+            fields[vol.Optional("name")] = vol.All(str, vol.Length(min=1, max=32))
+        elif name == "verify_bluetooth":
+            fields[vol.Required("name")] = vol.All(str, vol.Length(min=1, max=32))
+            fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
+        elif name == "start_bluetooth":
             fields[vol.Optional("language", default="eng")] = vol.In(
                 ["eng", "spa", "deu", "fra", "ita", "nld"])
         elif name == "save_switch":

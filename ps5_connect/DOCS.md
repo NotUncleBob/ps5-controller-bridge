@@ -1,6 +1,6 @@
 # PS5 Connect app: estado y descubrimiento
 
-Versión de desarrollo 0.2.9. Esta app ofrece salud, estado DDP, descubrimiento de consolas, gestión local de perfiles de Uso a distancia y activación desde reposo con un perfil ya registrado. También permite archivar y restaurar identidades locales de mando con respaldo privado. No instala software en la consola ni envía pulsaciones Bluetooth.
+Versión de desarrollo 0.3.0. Esta app ofrece estado DDP, perfiles de Uso a distancia, escaneo gradual de títulos y encendido mediante una identidad Bluetooth ya guardada. Verifica autenticación y cifrado con el mando físico apagado, y restaura el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. La integración de Home Assistant envía únicamente el ELF oficial de PS5Upload tras la confirmación de que la consola ya está liberada.
 
 ## Configuración
 
@@ -13,13 +13,16 @@ El panel de ingress muestra el estado y permite buscar consolas. La API local es
 - GET /api/discover
 - GET /api/rp/profiles
 - GET /api/controllers
+- GET /api/bt/status?name=...
+- GET /api/rp/titles?profile=...
+- GET /api/rp/scan/status?profile=...
 
-La API privada también recibe solicitudes de registro, activación desde reposo, retirada, reinicio y restauración de perfiles de Uso a distancia, y de archivo y restauración de identidades locales. Esas operaciones se validan en el servicio; la interfaz muestra los resultados sin exponer claves.
+La API privada también recibe solicitudes de registro, escaneo y activación de Uso a distancia, verificación y arranque Bluetooth, y archivo y restauración de identidades. La acción de arranque espera una respuesta DDP, confirma Home o abre la aplicación elegida por Uso a distancia y puede descartar un aviso de recuperación tras un corte de luz. Esas operaciones se validan en el servicio; la interfaz no recibe claves.
 
-La búsqueda usa una consulta DDP de difusión. La app usa host_network para recibir respuestas en la LAN; el puerto de ingress se obtiene mediante la API básica de la propia app. No solicita acceso USB, DBus ni capacidades privilegiadas.
+La búsqueda usa una consulta DDP de difusión. La app usa `host_network` para recibir respuestas en la LAN; el puerto de ingress se obtiene mediante la API básica de la propia app. Para la sesión Bluetooth necesita `host_dbus`, `NET_ADMIN`, `NET_RAW` y acceso HCI a `hci0`. El runtime aplica un límite de sesiones y un watchdog para devolver el adaptador a BlueZ.
 
 ## Estado del producto
 
-La integración `custom_components/ps5_connect` usa esta API local para el estado, los perfiles y la reactivación desde reposo. El encendido propio desde apagado, el mando Bluetooth en vivo y la prueba de instalación completa siguen pendientes. El estado DDP no confirma por sí solo que PS5Upload, el mando o el flujo de encendido estén listos.
+La integración `custom_components/ps5_connect` usa esta API local para el estado, los perfiles, la biblioteca y el encendido. Las pruebas actuales son simuladas; faltan instalación en HAOS y verificación con la consola y el mando reales. El mando visual para pulsaciones libres sigue deshabilitado.
 
-Procedencia: ddp.py adapta solamente la consulta y descubrimiento de rp-ps5-homeassistant, rama wizard-ui, commit 4b38b6e. No contiene el loader ni el runtime de emulación del mando.
+Procedencia: `ddp.py` adapta la consulta de `rp-ps5-homeassistant`, commit `4b38b6e`. Los módulos Bluetooth usados por el encendido proceden del mismo commit y se incluyen bajo `third_party/ps5ctl` con su licencia GPL-3.0.

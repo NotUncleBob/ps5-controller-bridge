@@ -121,6 +121,21 @@ class StartTests(unittest.IsolatedAsyncioTestCase):
                 await start.start_ps5upload(session, "192.168.1.50")
         send.assert_not_awaited()
 
+    async def test_waits_for_existing_loader_without_empty_probe(self):
+        image = b"\x7fELFofficial"
+        session = Mock()
+        session.get.side_effect = [Response(metadata(image)), Response(image=image)]
+        with (patch.object(start, "_listening", AsyncMock(side_effect=[False, True])) as listening,
+              patch.object(start.asyncio, "to_thread", AsyncMock(
+                  side_effect=[start.LoaderUnavailable("not ready"), None])) as send,
+              patch.object(start.asyncio, "sleep", AsyncMock()) as sleep):
+            result = await start.start_ps5upload(session, "192.168.1.50")
+        self.assertTrue(result["listening"])
+        self.assertEqual(send.await_count, 2)
+        sleep.assert_awaited_once_with(2)
+        self.assertEqual([call.args[0] for call in listening.await_args_list],
+                         ["192.168.1.50", "192.168.1.50"])
+
 
 if __name__ == "__main__":
     unittest.main()

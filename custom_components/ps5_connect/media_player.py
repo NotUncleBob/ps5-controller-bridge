@@ -60,6 +60,9 @@ class Console(CoordinatorEntity, MediaPlayerEntity):
 
     @property
     def state(self):
+        if (self.coordinator.config_entry.options.get("setup_has_jailbreak") is False
+                and self.coordinator.console_state != "on"):
+            return MediaPlayerState.OFF
         return MediaPlayerState.PLAYING if self.active else MediaPlayerState.IDLE
 
     async def control(self, action, title):

@@ -222,9 +222,11 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <div id="remote-play-card" class="setup-card"><h3>Uso a distancia</h3><small id="rp-help">Selecciona y verifica primero el perfil de la consola. Después registra Uso a distancia con un PIN de ocho dígitos.</small><div id="rp-manual-fields" hidden><label for="rp-profile">Nombre local del perfil</label><input id="rp-profile" type="text" maxlength="32" autocomplete="off"><label for="rp-account">ID de cuenta (base64)</label><input id="rp-account" type="text" autocomplete="off" spellcheck="false"></div><label for="rp-pin">PIN de Uso a distancia (ocho dígitos)</label><input id="rp-pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off"><div class="actions"><button id="rp-generate-pin" type="button">Generar PIN en la consola</button><button id="rp-code" type="button">Código de acceso del perfil</button></div><div id="rp-code-display" class="code-preview" aria-live="polite"></div><div class="actions"><button id="pair-remote-play" type="button" class="primary" disabled>Emparejar Uso a distancia</button><button id="continue-remote-play" type="button" class="primary" hidden>Continuar</button></div><div id="rp-existing-wrap" hidden><label for="rp-existing">Perfiles locales ya emparejados</label><select id="rp-existing"></select><div class="actions"><button id="remove-remote-play" type="button" class="danger">Quitar perfil elegido</button></div></div><small id="rp-status" role="status"></small></div>
 <div id="application-card" class="setup-card"><label for="setup-title">Aplicación de liberación</label><select id="setup-title" aria-describedby="setup-title-help"><option value="">Elige una aplicación</option></select><small id="setup-title-help">Selecciona la aplicación que usarás para liberar la consola. El catálogo se lee desde PS5Upload.</small><div class="actions"><button id="save-title" type="button" class="primary" disabled>Continuar con esta aplicación</button></div><small id="save-title-status" role="status"></small></div>
 <div id="library-card" class="setup-card"><h3>Biblioteca</h3><p>Se revisará cada título mediante Uso a distancia. Este proceso puede tardar varios minutos.</p><p id="library-scan-progress" role="status">Preparando el escaneo…</p><div class="actions"><button id="retry-library-scan" type="button">Reintentar escaneo</button></div></div>
+<div id="controller-card" class="setup-card"><h3>Mando Bluetooth</h3><p>Elige la identidad guardada del mando que encenderá la consola. El mando físico debe estar apagado durante la verificación.</p><label for="setup-controller">Identidad del mando</label><select id="setup-controller"><option value="">Elige una identidad</option></select><div class="actions"><button id="open-verify-controller" type="button" class="primary" disabled>Verificar mando Bluetooth</button></div><small id="setup-controller-status" role="status"></small></div>
 <div id="switch-card" class="setup-card"><label for="setup-switch">Enchufe de alimentación</label><select id="setup-switch" aria-describedby="setup-switch-help"><option value="">Sin enchufe</option></select><small id="setup-switch-help">Los interruptores de Home Assistant se cargan al abrir esta pantalla.</small><small id="setup-switch-count"></small><div class="actions"><button id="save-switch" type="button" class="primary" disabled>Guardar elección de enchufe</button></div><small id="save-switch-status" role="status"></small></div>
 </div>
-<section id="setup-summary" class="setup-card" hidden><h3>Preparación guardada</h3><p>Las elecciones de esta etapa están guardadas. Aún falta verificar el mando Bluetooth y probar el encendido para completar la configuración.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
+<section id="setup-summary" class="setup-card" hidden><h3>Configuración guardada</h3><p>Apaga la consola y espera a que termine. Después pulsa Encender para probar la configuración completa.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
+<dialog id="verify-controller-dialog" aria-labelledby="verify-controller-title"><h2 id="verify-controller-title">Verificar mando Bluetooth</h2><p id="verify-controller-description"></p><p>Apaga el mando físico antes de iniciar. La app usará brevemente su identidad guardada y devolverá el adaptador Bluetooth al sistema al terminar.</p><p id="verify-controller-status" role="status"></p><div class="actions"><button id="cancel-verify-controller" type="button">Cancelar</button><button id="confirm-verify-controller" type="button" class="primary">Ya apagué el mando · Verificar</button></div></dialog>
 <p id="setup-validation" aria-live="polite"></p><p id="setup-notice" role="status"></p>
 <section class="section" aria-labelledby="setup-diagnostics-title"><h3 id="setup-diagnostics-title">Diagnóstico</h3>
 <dl class="setup-diagnostics"><div><dt>Conexión AVA1</dt><dd id="diag-connection">Pendiente</dd></div><div><dt>Versión de PS5Upload</dt><dd id="diag-version">Pendiente</dd></div><div><dt>App local</dt><dd id="diag-host">Pendiente</dd></div><div><dt>Perfiles</dt><dd id="diag-profiles">Pendiente</dd></div><div><dt>Uso a distancia</dt><dd id="diag-remote-play">Pendiente</dd></div><div><dt>Aplicaciones</dt><dd id="diag-catalog">Pendiente</dd></div><div><dt>Enchufes</dt><dd id="diag-switches">Pendiente</dd></div><div><dt>Mando Bluetooth</dt><dd id="diag-bluetooth">Pendiente</dd></div><div><dt>Encendido</dt><dd id="diag-power">Pendiente</dd></div><div><dt>Elecciones</dt><dd id="diag-selection">Pendiente</dd></div></dl></section>
@@ -281,6 +283,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#confirm-remove-controller").onclick = () => this.removeController();
     this.q("#save-title").onclick = () => this.saveTitle();
     this.q("#retry-library-scan").onclick = () => this.startLibraryScan(true);
+    this.q("#setup-controller").onchange = () => this.renderSetupController();
+    this.q("#open-verify-controller").onclick = () => this.confirmVerifyController();
+    this.q("#cancel-verify-controller").onclick = () => this.q("#verify-controller-dialog").close();
+    this.q("#confirm-verify-controller").onclick = () => this.verifySetupController();
     this.q("#save-switch").onclick = () => this.saveSwitch();
     this.q("#setup-start").onclick = async () => {
       const result=this.q("#setup-power-result");
@@ -318,6 +324,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#rp-generate-pin").hidden=saved.has_jailbreak===false;
     this.validateRemotePlay();
     this.validateEquipment();
+    this.renderSetupController();
     this.renderSetupSteps();
   }
   setupSteps(){
@@ -326,6 +333,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     steps.push(["rp","Uso a distancia"]);
     if(this.equipmentStored?.has_jailbreak!==false)steps.push(["application","Aplicación"]);
     else steps.push(["library","Biblioteca"]);
+    if(this.equipmentStored?.controller_type!=="none")steps.push(["controller","Mando"]);
     steps.push(["switch","Enchufe"],["summary","Estado"]);
     return steps;
   }
@@ -339,8 +347,16 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       Number.isInteger(user.slot)&&user.activated===true&&!!user.account_id_b64);
   }
   applicationComplete(){
-    return this.setupCatalogComplete===true&&
+    return this.setupCatalogComplete===true&&this.titleNameSaved===true&&
       (this.setupTitles||[]).some(title=>title.title_id===this.setupStored?.title_id);
+  }
+  controllerComplete(){
+    if(this.equipmentStored?.controller_type==="none")return true;
+    return this.controllerVerified===true&&
+      (this.controllerProfiles||[]).some(row=>row.name===this.controllerName&&row.has_record&&
+        ["ps5ctl","bridge"].includes(row.format)&&
+        (this.equipmentStored?.controller_type==="existing"||
+          row.type===this.equipmentStored?.controller_type));
   }
   switchComplete(){
     const saved=this.setupStored;
@@ -354,6 +370,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(!this.remotePlayComplete())return "rp";
     if(this.equipmentStored.has_jailbreak&&!this.applicationComplete())return "application";
     if(!this.equipmentStored.has_jailbreak&&this.libraryScanComplete!==true)return "library";
+    if(!this.controllerComplete())return "controller";
     if(!this.switchComplete())return "switch";
     return "summary";
   }
@@ -373,7 +390,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       return button;
     }));
     const cards={equipment:"#equipment-card",profile:"#profile-card",rp:"#remote-play-card",
-      application:"#application-card",library:"#library-card",switch:"#switch-card",summary:"#setup-summary"};
+      application:"#application-card",library:"#library-card",controller:"#controller-card",
+      switch:"#switch-card",summary:"#setup-summary"};
     for(const [name,selector] of Object.entries(cards))this.q(selector).hidden=name!==current;
     this.renderSummaryPowerTest();
     if(current==="switch")this.renderSetupSwitches();
@@ -383,6 +401,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       !this.libraryScanAttempted&&this.libraryScanState!=="running")
       void this.startLibraryScan();
     if(current==="library")this.renderLibraryScan();
+    if(current==="controller")this.renderSetupController();
   }
   showSetupStep(step){
     const steps=this.setupSteps(),limit=steps.findIndex(([name])=>name===this.suggestedSetupStep());
@@ -391,7 +410,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.setupStep=step;
     this.renderSetupSteps();
     const focus={equipment:"#equipment-jailbreak",profile:"#setup-user",rp:"#rp-pin",
-      application:"#setup-title",library:"#library-scan-progress",switch:"#setup-switch",summary:"#setup-summary h3"};
+      application:"#setup-title",library:"#library-scan-progress",controller:"#setup-controller",
+      switch:"#setup-switch",summary:"#setup-summary h3"};
     const target=this.q(focus[step]);
     if(step==="summary"||step==="library")target.tabIndex=-1;
     target.focus();
@@ -408,6 +428,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(button.disabled)return;
     const has_jailbreak=this.q("#equipment-jailbreak").value==="yes";
     const controller_type=this.q("#equipment-controller").value;
+    const previousControllerType=this.equipmentStored?.controller_type;
     this.equipmentSaving=true;button.classList.add("loading");this.validateEquipment();
     this.q("#equipment-notice").textContent="Guardando equipamiento…";
     try{
@@ -417,6 +438,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       if(saved?.has_jailbreak!==has_jailbreak||saved?.controller_type!==controller_type)
         throw new Error("La elección guardada no coincide");
       this.equipmentStored={has_jailbreak,controller_type};
+      if(controller_type!==previousControllerType){this.controllerName="";this.controllerVerified=false;
+        this.bluetoothStartAvailable=false;}
       this.libraryScanComplete=false;this.libraryScanAttempted=false;
       this.libraryScanState="idle";this.libraryScanProgress=null;
       this.q("#rp-manual-fields").hidden=has_jailbreak;
@@ -424,6 +447,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.jailbreakReady=!has_jailbreak;
       this.q("#equipment-notice").textContent="Equipamiento guardado.";
       this.validateSetup();
+      this.renderSetupController();
       this.renderSetupSteps();
       if(has_jailbreak){
         this.q("#jailbreak-ready-status").textContent="";
@@ -591,13 +615,15 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       ["on","off"].includes(this.ha?.states[choice.switch_entity_id]?.state);
     const switchButton=this.q("#save-switch");
     switchButton.disabled=typeof this.equipmentStored?.has_jailbreak!=="boolean"||
-      !this.ha?.user?.is_admin||!validSwitch||!!this.setupSwitchSaving;
+      !this.ha?.user?.is_admin||!this.controllerComplete()||!validSwitch||!!this.setupSwitchSaving;
     switchButton.classList.toggle("loading",!!this.setupSwitchSaving);
     message.textContent=typeof this.equipmentStored?.has_jailbreak!=="boolean"?"Guarda el equipamiento para continuar.":
       !jailbreak?(!this.remotePlayComplete()?"Registra Uso a distancia para continuar.":
+        !this.libraryScanComplete?"Espera a que termine el escaneo gradual de títulos.":
+        !this.controllerComplete()?"Verifica el mando Bluetooth guardado para continuar.":
         !validSwitch?"El enchufe guardado ya no está disponible.":
         !this.setupStored?.switch_configured?"Guarda la elección del enchufe para continuar.":
-        "Uso a distancia y enchufe guardados. Falta verificar el mando y probar el encendido."):
+        "Configuración guardada. Apaga la consola y prueba Encender."):
       this.jailbreakReady===false?"Confirma que la consola está liberada y PS5Upload responde.":
       !this.setupLoaded?"Carga los datos para continuar.":!this.online?"La consola no responde.":
       !validUser||this.setupStored?.uid!==choice.uid?(user?"Pulsa Continuar con este perfil para verificarlo.":"Elige un perfil de la consola."):
@@ -606,9 +632,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       !this.setupCatalogComplete?"El catálogo de títulos está incompleto. Pulsa Actualizar datos para reintentar.":
       !validTitle?"Elige una aplicación del catálogo.":
       this.setupStored?.title_id!==choice.title_id?"Pulsa Continuar con esta aplicación para guardarla.":
+      !this.controllerComplete()?"Verifica el mando Bluetooth guardado para continuar.":
       !validSwitch?"El enchufe guardado ya no está disponible.":
       !this.setupStored?.switch_configured?"Indica si usarás un enchufe y pulsa Guardar elección de enchufe.":
-      "Perfil, Uso a distancia, aplicación y enchufe guardados. Falta verificar el mando y probar el encendido.";
+      "Configuración guardada. Apaga la consola y prueba Encender.";
     this.renderSetupDiagnostics();
     this.validateRemotePlay();
     return validUser&&validTitle&&validSwitch;
@@ -785,6 +812,55 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#remove-rp-status").textContent="";
     this.q("#remove-rp-dialog").showModal();
   }
+  renderSetupController(){
+    const select=this.q("#setup-controller"),previous=select.value||this.controllerName||"";
+    const kind=this.equipmentStored?.controller_type;
+    const rows=(this.controllerProfiles||[]).filter(row=>row.has_record&&["ps5ctl","bridge"].includes(row.format)&&
+      (kind==="existing"||row.type===kind));
+    select.replaceChildren();
+    const empty=document.createElement("option");empty.value="";
+    empty.textContent=rows.length?"Elige una identidad":"No hay identidades compatibles con registro";
+    select.append(empty);
+    for(const row of rows){
+      const option=document.createElement("option");option.value=row.name;
+      option.textContent=row.name+" · "+(row.type==="dualsense"?"DualSense":"DualShock 4");
+      select.append(option);
+    }
+    select.value=rows.some(row=>row.name===previous)?previous:"";
+    this.q("#open-verify-controller").disabled=!this.ha?.user?.is_admin||
+      !this.bluetoothAvailable||!select.value||!!this.controllerVerifying;
+    this.q("#setup-controller-status").textContent=this.controllerVerified&&
+      this.controllerName===select.value?"Identidad verificada: "+this.controllerName:
+      !rows.length?"Prepara una identidad compatible con el mando elegido y su registro de consola.":"";
+  }
+  confirmVerifyController(){
+    const name=this.q("#setup-controller").value;
+    if(!name||!this.ha?.user?.is_admin||this.q("#open-verify-controller").disabled)return;
+    this.q("#verify-controller-description").textContent=
+      "Se comprobará la identidad «"+name+"» con la consola y se restaurará el adaptador al terminar.";
+    this.q("#verify-controller-status").textContent="";
+    this.q("#verify-controller-dialog").showModal();
+  }
+  async verifySetupController(){
+    const name=this.q("#setup-controller").value;
+    const button=this.q("#confirm-verify-controller"),status=this.q("#verify-controller-status");
+    if(!name||button.disabled||!this.ha?.user?.is_admin)return;
+    button.disabled=true;button.classList.add("loading");
+    this.q("#cancel-verify-controller").disabled=true;
+    this.controllerVerifying=true;status.textContent="Verificando autenticación y cifrado Bluetooth…";
+    try{
+      const response=await this.ha.callService("ps5_connect","verify_bluetooth",
+        {entry_id:this.cfg.entry,name,confirmed:true},undefined,true,true);
+      const result=this.serviceResult(response);
+      if(result?.verified!==true||result.name!==name)throw new Error("Verificación incompleta");
+      this.controllerName=name;this.controllerVerified=true;this.bluetoothStartAvailable=true;
+      this.q("#verify-controller-dialog").close();
+      this.renderSetupController();this.renderSetupDiagnostics();
+      this.showSetupStep("switch");
+    }catch{status.textContent="No se pudo verificar el mando. Comprueba que el mando físico esté apagado, la consola encendida y el adaptador disponible.";}
+    finally{this.controllerVerifying=false;button.disabled=false;button.classList.remove("loading");
+      this.q("#cancel-verify-controller").disabled=false;this.renderSetupController();}
+  }
   renderControllerProfiles(){
     const select=this.q("#controller-profile"),previous=select.value;
     const rows=this.controllerProfiles||[];
@@ -801,6 +877,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     }
     select.value=rows.some(row=>row.name===previous)?previous:"";
     this.q("#open-remove-controller").disabled=!select.value||!this.controllerProfilesAvailable;
+    this.renderSetupController();
   }
   confirmRemoveController(){
     const name=this.q("#controller-profile").value;
@@ -824,7 +901,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       if(result?.removed!==true||result.name!==name||typeof result.backup_id!=="string")
         throw new Error("La copia no quedó verificada");
       this.controllerProfiles=this.controllerProfiles.filter(row=>row.name!==name);
+      if(this.controllerName===name){this.controllerName="";this.controllerVerified=false;
+        this.bluetoothStartAvailable=false;}
       this.renderControllerProfiles();this.renderSetupDiagnostics();
+      this.renderSetupSteps();
       this.q("#remove-controller-dialog").close();
       this.q("#controller-profile-status").textContent="Identidad quitada. Archivo privado: "+result.backup_id;
     }catch{status.textContent="No se pudo comprobar el archivo. Actualiza los datos antes de reintentar.";}
@@ -879,11 +959,13 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       (this.setupTitles?.length||0)+" · "+(this.setupCatalogComplete?"completo":"parcial"):"Pendiente";
     this.q("#diag-switches").textContent=Number.isInteger(this.setupSwitchCount)?String(this.setupSwitchCount):"Pendiente";
     const identityCount=(this.controllerProfiles||[]).length;
-    this.q("#diag-bluetooth").textContent=this.bluetoothAvailable?"Disponible":
+    this.q("#diag-bluetooth").textContent=this.controllerComplete()&&
+      this.equipmentStored?.controller_type!=="none"?"Verificado · "+this.controllerName:
+      this.bluetoothAvailable?"Disponible · sin verificar":
       this.controllerProfilesAvailable?(identityCount===1?"1 identidad":
         identityCount+" identidades")+" · control pendiente":"App local no disponible";
     this.q("#diag-power").textContent=this.powerTestVerified?"Encendido comprobado":
-      this.powerAvailable?"Disponible":
+      this.bluetoothStartAvailable?"Bluetooth listo":
       this.restWakeAvailable?"Desde reposo":"Desde apagado pendiente";
     const saved=this.setupStored, choice=this.setupChoice||{};
     const count=Number(Number.isInteger(saved?.uid))+Number(!!saved?.title_id)+Number(saved?.switch_configured===true);
@@ -921,6 +1003,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.controllerProfiles=Array.isArray(selection?.controller_profiles)?
         selection.controller_profiles.filter(row=>row&&typeof row.name==="string"&&
           ["dualsense","dualshock4"].includes(row.type)):[];
+      this.controllerName=selection?.controller_name||"";
+      this.controllerVerified=selection?.controller_verified===true;
+      this.bluetoothStartAvailable=selection?.bluetooth_start_available===true;
+      this.titleNameSaved=selection?.title_name_saved===true;
       this.renderControllerProfiles();
       this.jailbreakReady=selection?.has_jailbreak===true?selection?.ava_paired===true:true;
       this.renderRemotePlayProfiles();
@@ -1045,7 +1131,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         const catalog=this.serviceResult(response);
         if(catalog?.incomplete!==false)throw new Error("Biblioteca incompleta");
         this.libraryScanComplete=true;this.renderLibraryScan();this.renderSetupDiagnostics();
-        if(this.setupStep==="library")this.showSetupStep("switch");
+        if(this.setupStep==="library")this.showSetupStep(this.suggestedSetupStep());
       }
     }catch{
       this.libraryScanState="error";
@@ -1099,8 +1185,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       const saved=this.serviceResult(answer);
       if(saved?.title_id!==title_id)throw new Error("La aplicación guardada no coincide");
       this.setupStored={...(this.setupStored||{}),title_id};
-      this.q("#save-title-status").textContent="Aplicación guardada. Elige el enchufe de alimentación.";
-      this.showSetupStep("switch");
+      this.titleNameSaved=true;
+      this.q("#save-title-status").textContent="Aplicación guardada.";
+      this.showSetupStep(this.suggestedSetupStep());
     }catch{
       this.q("#save-title-status").textContent="No se pudo validar la aplicación. Actualiza el catálogo y vuelve a elegirla.";
     }finally{this.setupTitleSaving=false;this.validateSetup();}
@@ -1218,7 +1305,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     const signature=[p,s,r,startState,ha.user?.is_admin];
     if(this.last && signature.every((e,i)=>this.last[i]===e))return;
     this.last=signature;
-    this.online=!!p && !["unknown","unavailable"].includes(p.state);
+    this.online=!!p && !["unknown","unavailable","off"].includes(p.state);
     if(this.setupActive)this.validateSetup();
     this.profileOnline=this.online && !!s?.attributes?.profiles_available && !!ha.user?.is_admin;
     if(!this.profileOnline && this.wasProfileOnline){
@@ -1298,6 +1385,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(status?.host_connection!=="ready")
       throw new Error("La app local no está vinculada a esta consola");
     this.restWakeAvailable=status?.rest_wake_available===true;
+    this.bluetoothStartAvailable=status?.bluetooth_start_available===true;
     this.consoleState=status?.console_state||"unknown";
     if(this.consoleState==="rest")this.powerTestVerified=false;
     return this.consoleState;
@@ -1315,15 +1403,21 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     const startState=this.cfg.start_button?ha.states[this.cfg.start_button]:null;
     const legacy=!!startState&&startState.state!=="unavailable";
     const rest=this.restWakeAvailable===true&&this.consoleState==="rest";
-    if(!this.online)this.q("#status").textContent=this.consoleState==="on"?
-      "PS5 encendida · PS5Upload sin conexión":this.consoleState==="rest"?
-      "PS5 en reposo":"PS5Upload sin conexión";
+    const bluetooth=this.bluetoothStartAvailable===true;
+    if(!this.online){
+      const noJailbreak=s?.attributes.source==="remote_play"||
+        this.equipmentStored?.has_jailbreak===false;
+      this.q("#status").textContent=this.consoleState==="on"?
+        noJailbreak?"PS5 encendida":"PS5 encendida · PS5Upload sin conexión":
+        this.consoleState==="rest"?"PS5 en reposo":
+        noJailbreak?"PS5 sin respuesta":"PS5Upload sin conexión";
+    }
     const hint=rest?"Desde reposo":this.consoleState==="on"?
       "Consola encendida según DDP":"Para encender desde apagado se requiere un mando Bluetooth configurado";
     power.replaceChildren();
     if(ha.user?.is_admin){
       const start=this.button("Encender",()=>this.startConsole(),"primary");
-      start.disabled=!(legacy||rest)||!!this.busy;
+      start.disabled=!(bluetooth||legacy||rest)||!!this.busy;
       if(!legacy)start.title=hint;
       power.append(start);
       if(!legacy)power.append(this.node("small",hint));
@@ -1343,11 +1437,13 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     const oldButton=this.cfg.start_button&&this.ha.states[this.cfg.start_button];
     const legacy=!!oldButton&&oldButton.state!=="unavailable";
     const rest=this.restWakeAvailable===true&&this.consoleState==="rest";
+    const bluetooth=this.bluetoothStartAvailable===true;
     const button=this.q("#setup-start");
-    button.disabled=!(legacy||rest)||!!this.busy||this.setupStep!=="summary";
+    button.disabled=!(bluetooth||legacy||rest)||!!this.busy||this.setupStep!=="summary";
     this.q("#setup-power-help").textContent=this.powerTestVerified===true?
       "Última prueba de encendido superada: la consola respondió como encendida.":rest?
       "La consola está en reposo. Pulsa Encender para verificar su reactivación con Uso a distancia.":
+      bluetooth?"Apaga la consola, espera a que termine y pulsa Encender para probar el mando Bluetooth configurado.":
       legacy?"Apaga la consola, espera a que termine y pulsa Encender para probar la secuencia configurada.":
       "La prueba de encendido aún no está disponible. Se necesita un mando Bluetooth configurado o una consola en reposo con Uso a distancia.";
   }
@@ -1534,6 +1630,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       const oldButton=this.cfg.start_button&&this.ha.states[this.cfg.start_button];
       const legacy=!!oldButton&&oldButton.state!=="unavailable";
       const rest=this.restWakeAvailable===true&&this.consoleState==="rest";
+      const bluetooth=this.bluetoothStartAvailable===true;
       if(rest){
         msg.textContent="Reactivando desde reposo…";
         const answer=await this.ha.callService("ps5_connect","wake_from_rest",
@@ -1542,6 +1639,24 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         this.consoleState="on";
         this.powerTestVerified=true;
         msg.textContent="La consola respondió como encendida.";
+        return true;
+      }else if(bluetooth){
+        msg.textContent="Encendiendo con el mando Bluetooth configurado…";
+        const languages={es:"spa",en:"eng",de:"deu",fr:"fra",it:"ita",nl:"nld"};
+        const language=languages[(this.ha?.language||"en").split("-")[0]]||"eng";
+        const answer=await this.ha.callService("ps5_connect","start_bluetooth",
+          {entry_id:this.cfg.entry,language},undefined,true,true);
+        const result=this.serviceResult(answer);
+        if(result?.on===true&&result.source==="already_on"){
+          this.consoleState="on";
+          msg.textContent="La consola ya estaba encendida. Apágala antes de probar el encendido.";
+          return "already_on";
+        }
+        if(result?.on!==true||result.source!=="bluetooth_wake")
+          throw new Error("Encendido Bluetooth sin confirmar");
+        this.consoleState="on";this.powerTestVerified=true;
+        msg.textContent="La consola encendió y Uso a distancia confirmó la sesión"+
+          (this.equipmentStored?.has_jailbreak?"; PS5Upload respondió.":".");
         return true;
       }else if(legacy){
         msg.textContent="Iniciando secuencia de encendido…";

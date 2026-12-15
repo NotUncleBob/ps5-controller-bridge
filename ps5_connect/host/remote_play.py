@@ -28,6 +28,12 @@ class RemotePlayError(ValueError):
     """A safe message suitable for the setup screen."""
 
 
+class RemotePlayActionError(RemotePlayError):
+    def __init__(self, message: str, code: str):
+        super().__init__(message)
+        self.code = code
+
+
 def private_ipv4(value: str) -> str:
     try:
         ip = ipaddress.IPv4Address(value)
@@ -68,6 +74,52 @@ class RemotePlay:
             return []
         except OSError as exc:
             raise RemotePlayError("Cannot read Remote Play pairings") from exc
+
+    def confirm_home(self, console_ip: str, profile: str, language: str = "eng") -> dict:
+        return self._control(console_ip, profile, "gohome", None, language)
+
+    def open_title(self, console_ip: str, profile: str, title: str,
+                   language: str = "eng") -> dict:
+        if not isinstance(title, str) or not 1 <= len(title.strip()) <= 120:
+            raise RemotePlayError("Choose the saved jailbreak application")
+        return self._control(console_ip, profile, "open", title.strip(), language)
+
+    def _control(self, console_ip: str, profile: str, action: str,
+                 title: str | None, language: str) -> dict:
+        console_ip = private_ipv4(console_ip)
+        if not isinstance(profile, str) or not NAME.fullmatch(profile) or profile not in self.profiles():
+            raise RemotePlayError("Selected Remote Play profile is not paired")
+        if language not in ("eng", "spa", "deu", "fra", "ita", "nld"):
+            raise RemotePlayError("Unsupported Remote Play OCR language")
+        covers = self.data / "covers" / profile
+        if self.data.is_symlink() or covers.is_symlink():
+            raise RemotePlayError("Remote Play storage is not regular")
+        args = [self.binary, "-v", "--host", console_ip, profile, action]
+        if action == "open":
+            args.extend(("game", title))
+        env = {"HOME": str(self.data), "RP_COVERS": str(covers),
+               "RP_OCR_LANG": language, "LANG": "C.UTF-8",
+               "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        with (self.data / "rp.lock").open("a") as lock_file:
+            try:
+                fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise RemotePlayActionError("Another Remote Play action is running", "busy") from exc
+            try:
+                result = subprocess.run(args, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                        text=True, encoding="utf-8", errors="replace",
+                                        env=env, timeout=90, check=False)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise RemotePlayActionError("Remote Play did not finish", "failed") from exc
+        if result.returncode:
+            report = result.stderr or ""
+            code = ("no_session" if "no abrió la sesión" in report else
+                    "no_answer" if "no respondió a la solicitud de sesión" in report else
+                    "not_allowed" if "0x80108b12" in report else
+                    "connect_failed" if "no conectó" in report else "failed")
+            raise RemotePlayActionError("Remote Play could not confirm the selected screen", code)
+        return {"confirmed": True, "action": action}
 
     def _wake_credential(self, profile: str) -> int:
         """Read the selected profile's registration key without returning it to the API."""

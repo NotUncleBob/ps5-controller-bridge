@@ -32,6 +32,13 @@ def _request(path: str, payload: dict | None = None, *, timeout: int = 8) -> dic
             result = json.load(response)
     except HTTPError as exc:
         if exc.code == 400:
+            if path.startswith("/api/bt/"):
+                try:
+                    reason = json.loads(exc.read(4096)).get("error")
+                except (OSError, ValueError, AttributeError):
+                    reason = None
+                raise HostError(reason if isinstance(reason, str) and len(reason) <= 240
+                                else "Bluetooth controller action was refused") from exc
             message = ("Controller backup check was refused" if path == "/api/controllers/check-backups"
                        else "Controller archive or restore was refused; check the identity" if path in ("/api/controllers/archive", "/api/controllers/restore")
                        else "Remote Play removal was refused; check the profile" if path == "/api/rp/remove"
@@ -95,6 +102,42 @@ def controller_profiles() -> list[dict]:
             or type(row.get("has_record")) is not bool for row in profiles)):
         raise HostError("PS5 Connect host app returned invalid controller profiles")
     return profiles
+
+
+def bluetooth_status(name: str) -> dict:
+    result = _request("/api/bt/status?name=" + quote(name, safe=""), timeout=12)
+    if result.get("name") != name or result.get("ready") is not True or result.get("type") not in (
+            "dualsense", "dualshock4"):
+        raise HostError("Bluetooth controller identity is not ready")
+    return {"name": name, "ready": True, "type": result["type"]}
+
+
+def verify_bluetooth(console_ip: str, name: str) -> dict:
+    result = _request("/api/bt/verify", {
+        "console_ip": console_ip, "name": name, "confirmed": True,
+    }, timeout=170)
+    if result.get("name") != name or result.get("verified") is not True:
+        raise HostError("Bluetooth controller verification did not finish")
+    return {"name": name, "verified": True, "type": result.get("type")}
+
+
+def start_bluetooth(console_ip: str, name: str, profile: str,
+                    title: str | None, language: str = "eng") -> dict:
+    result = _request("/api/bt/start", {
+        "console_ip": console_ip, "name": name, "profile": profile,
+        "title": title, "language": language,
+    }, timeout=540)
+    if (result.get("on") is not True or result.get("controller") != name
+            or result.get("source") not in ("already_on", "bluetooth_wake")
+            or (result.get("source") != "already_on"
+                and (result.get("remote_play_confirmed") is not True
+                     or result.get("application_opened") is not (title is not None)))):
+        raise HostError("Bluetooth power-on was not confirmed")
+    return {"on": True, "controller": name, "source": result["source"],
+            "boot_seconds": result.get("boot_seconds"),
+            "repair_cross_sent": result.get("repair_cross_sent") is True,
+            "remote_play_confirmed": result.get("remote_play_confirmed") is True,
+            "application_opened": result.get("application_opened") is True}
 
 
 def archive_controller(name: str) -> dict:

@@ -14,8 +14,11 @@ def setup_status(options: Mapping) -> dict:
     return {
         "has_jailbreak": options.get("setup_has_jailbreak"),
         "controller_type": options.get("setup_controller_type"),
+        "controller_name": options.get("setup_bt_controller"),
+        "controller_verified": options.get("setup_bt_verified") is True,
         "uid": options.get("setup_uid"),
         "title_id": options.get("setup_title_id"),
+        "title_name_saved": bool(options.get("setup_title_name")),
         "switch_entity_id": options.get("setup_switch_entity_id"),
         "switch_configured": "setup_switch_entity_id" in options,
     }

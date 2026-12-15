@@ -26,16 +26,18 @@ class Library(CoordinatorEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         data = self.coordinator.library or {}
+        ava_mode = self.coordinator.config_entry.options.get("setup_has_jailbreak") is not False
+        engine = self.coordinator.engine if ava_mode else None
         return {
             "cover_revision": self.coordinator.cover_revision,
-            "console_version": self.coordinator.engine.version if self.coordinator.engine else None,
+            "console_version": engine.version if engine else None,
             "latest_version": self.coordinator.release_status.latest,
             "update_available": newer(
-                self.coordinator.engine.version if self.coordinator.engine else None,
+                engine.version if engine else None,
                 self.coordinator.release_status.latest),
             "releases_url": RELEASES_URL,
-            "profiles_available": self.coordinator.engine is not None,
-            "console_power": self.coordinator.engine is not None,
+            "profiles_available": engine is not None,
+            "console_power": engine is not None,
             "retained_from_previous": data.get("retained_from_previous", False),
             **{key: data.get(key) for key in
                ("incomplete", "registered_unavailable", "source")},

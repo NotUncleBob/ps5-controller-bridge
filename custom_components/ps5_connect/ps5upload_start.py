@@ -19,6 +19,10 @@ LOADER_PORT = 9021
 MAX_ELF_SIZE = 64 * 1024 * 1024
 
 
+class LoaderUnavailable(EngineError):
+    """The existing loader has not started listening yet."""
+
+
 def release_asset(release):
     """Accept one stable asset at the expected official release URL."""
     if (not isinstance(release, dict) or release.get("draft")
@@ -69,7 +73,11 @@ def _send_official_elf(host, image):
     if not image.startswith(b"\x7fELF") or len(image) > MAX_ELF_SIZE:
         raise EngineError("Invalid PS5Upload ELF")
     try:
-        with socket.create_connection((host, LOADER_PORT), timeout=3) as sock:
+        sock = socket.create_connection((host, LOADER_PORT), timeout=3)
+    except OSError as exc:
+        raise LoaderUnavailable("The existing ELF loader is not available on the console") from exc
+    try:
+        with sock:
             sock.settimeout(60)
             for start in range(0, len(image), 65536):
                 sock.sendall(image[start:start + 65536])
@@ -118,7 +126,15 @@ async def start_ps5upload(session, console):
             or (asset["digest"] and hashlib.sha256(image).hexdigest()
                 != asset["digest"].partition(":")[2])):
         raise EngineError("PS5Upload ELF did not pass size and checksum checks")
-    await asyncio.to_thread(_send_official_elf, host, bytes(image))
+    loader_deadline = monotonic() + 60
+    while True:
+        try:
+            await asyncio.to_thread(_send_official_elf, host, bytes(image))
+            break
+        except LoaderUnavailable:
+            if monotonic() >= loader_deadline:
+                raise
+            await asyncio.sleep(2)
     deadline = monotonic() + 60
     while monotonic() < deadline:
         if await _listening(host, AVA_PORT) is True:
