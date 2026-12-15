@@ -20,7 +20,7 @@ from bluetooth_live import BluetoothLive, BluetoothLiveError
 from controllers import ControllerProfilesError, archive_controller_profile, check_controller_backups, list_controller_profiles, restore_controller_profile
 from remote_play import RemotePlay, RemotePlayActionError, RemotePlayError
 
-VERSION = "0.3.7"
+VERSION = "0.3.8"
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
 RP_DATA = Path(os.environ.get("PS5_CONNECT_RP_DATA", "/data/remote_play"))
 CONTROLLER_DATA = Path(os.environ.get("PS5_CONNECT_CONTROLLER_DATA", "/data/controllers"))

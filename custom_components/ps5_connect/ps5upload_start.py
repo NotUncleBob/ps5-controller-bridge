@@ -126,10 +126,16 @@ async def start_ps5upload(session, console):
             or (asset["digest"] and hashlib.sha256(image).hexdigest()
                 != asset["digest"].partition(":")[2])):
         raise EngineError("PS5Upload ELF did not pass size and checksum checks")
+    image = bytes(image)
     loader_deadline = monotonic() + 60
     while True:
+        listening = await _listening(host, AVA_PORT)
+        if listening is True:
+            return {"listening": True, "already_running": True}
+        if listening is None:
+            raise EngineError("The console did not respond; PS5Upload was not sent")
         try:
-            await asyncio.to_thread(_send_official_elf, host, bytes(image))
+            await asyncio.to_thread(_send_official_elf, host, image)
             break
         except LoaderUnavailable:
             if monotonic() >= loader_deadline:

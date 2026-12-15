@@ -103,7 +103,7 @@ class StartTests(unittest.IsolatedAsyncioTestCase):
         image = b"\x7fELFofficial"
         session = Mock()
         session.get.side_effect = [Response(metadata(image)), Response(image=image)]
-        with (patch.object(start, "_listening", AsyncMock(side_effect=[False, True])),
+        with (patch.object(start, "_listening", AsyncMock(side_effect=[False, False, True])),
               patch.object(start.asyncio, "to_thread", AsyncMock()) as send):
             result = await start.start_ps5upload(session, "192.168.1.50")
         self.assertEqual(result["version"], "13.1.38")
@@ -121,11 +121,31 @@ class StartTests(unittest.IsolatedAsyncioTestCase):
                 await start.start_ps5upload(session, "192.168.1.50")
         send.assert_not_awaited()
 
+    async def test_app_starting_during_download_is_not_sent_again(self):
+        image = b"\x7fELFofficial"
+        session = Mock()
+        session.get.side_effect = [Response(metadata(image)), Response(image=image)]
+        with (patch.object(start, "_listening", AsyncMock(side_effect=[False, True])),
+              patch.object(start.asyncio, "to_thread", AsyncMock()) as send):
+            result = await start.start_ps5upload(session, "192.168.1.50")
+        self.assertEqual(result, {"listening": True, "already_running": True})
+        send.assert_not_awaited()
+
+    async def test_console_disappearing_during_download_is_not_sent(self):
+        image = b"\x7fELFofficial"
+        session = Mock()
+        session.get.side_effect = [Response(metadata(image)), Response(image=image)]
+        with (patch.object(start, "_listening", AsyncMock(side_effect=[False, None])),
+              patch.object(start.asyncio, "to_thread", AsyncMock()) as send):
+            with self.assertRaises(EngineError):
+                await start.start_ps5upload(session, "192.168.1.50")
+        send.assert_not_awaited()
+
     async def test_waits_for_existing_loader_without_empty_probe(self):
         image = b"\x7fELFofficial"
         session = Mock()
         session.get.side_effect = [Response(metadata(image)), Response(image=image)]
-        with (patch.object(start, "_listening", AsyncMock(side_effect=[False, True])) as listening,
+        with (patch.object(start, "_listening", AsyncMock(side_effect=[False, False, False, True])) as listening,
               patch.object(start.asyncio, "to_thread", AsyncMock(
                   side_effect=[start.LoaderUnavailable("not ready"), None])) as send,
               patch.object(start.asyncio, "sleep", AsyncMock()) as sleep):
@@ -134,7 +154,7 @@ class StartTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(send.await_count, 2)
         sleep.assert_awaited_once_with(2)
         self.assertEqual([call.args[0] for call in listening.await_args_list],
-                         ["192.168.1.50", "192.168.1.50"])
+                         ["192.168.1.50"] * 4)
 
 
 if __name__ == "__main__":
