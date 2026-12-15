@@ -862,7 +862,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     dialog.replaceChildren(this.node("p","Cargando mando…","muted"));
     if(!dialog.open)dialog.showModal();
     try{
-      await import("/ps5-connect-static/dualsense-pad.mjs?v=0.1.1");
+      await import("/ps5-connect-static/dualsense-pad.mjs?v=0.1.2");
       if(!dialog.open)return;
       const note=this.node("p","Toca los cuatro botones del código. Se guardan al pulsar el botón azul; no se envían a la consola.","pad-explainer");
       const pad=document.createElement("ps5-connect-pad");pad.mode="code";
@@ -1665,7 +1665,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     dialog.replaceChildren(this.node("p","Cargando mando…","muted"));
     if(!dialog.open)dialog.showModal();
     try{
-      await import("/ps5-connect-static/dualsense-pad.mjs?v=0.1.1");
+      await import("/ps5-connect-static/dualsense-pad.mjs?v=0.1.2");
       if(!dialog.open)return;
       const code=mode==="code";
       const note=this.node("p",code

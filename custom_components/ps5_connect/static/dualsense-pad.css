@@ -222,8 +222,16 @@ button:disabled,
 
 .pad-entry { margin-top: 16px; }
 
+.pad-entry-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
 .pad-entry-title {
-  margin: 0 0 8px;
+  margin: 0;
   font-weight: 600;
 }
 
@@ -274,7 +282,7 @@ button:disabled,
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 12px;
+  margin-inline-start: auto;
 }
 
 .pad-action {

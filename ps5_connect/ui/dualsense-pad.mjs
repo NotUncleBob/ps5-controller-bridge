@@ -21,7 +21,7 @@ const DEFAULT_LABELS = Object.freeze({
   codeSlots: "Botones elegidos",
   typeCode: "También puedes escribir los cuatro dígitos",
   undo: "Deshacer",
-  clear: "Borrar",
+  clear: "Limpiar",
   dpad: "Cruceta",
   face: "Botones de acción",
   empty: "Vacío",
@@ -192,7 +192,7 @@ export class Ps5ConnectPad extends HTMLElement {
 
     const style = element("link");
     style.rel = "stylesheet";
-    style.href = new URL("./dualsense-pad.css?v=0.1.1", import.meta.url).href;
+    style.href = new URL("./dualsense-pad.css?v=0.1.2", import.meta.url).href;
     root.append(style);
 
     const wrapper = element("section", "pad");
@@ -275,8 +275,10 @@ export class Ps5ConnectPad extends HTMLElement {
       clear.type = "button";
       clear.addEventListener("click", () => this._setValue("", true));
       actions.append(undo, clear);
-      this._controls.push(this._input, undo, clear);
-      entry.append(slotsTitle, this._slots, label, actions);
+      const entryHeader = element("div", "pad-entry-header");
+      entryHeader.append(slotsTitle, actions);
+      this._controls.push(undo, clear, this._input);
+      entry.append(entryHeader, this._slots, label);
       wrapper.append(entry);
       this._renderSlots();
     }
