@@ -156,7 +156,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 #ava-pairing input{width:100%}
 .setup-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:20px;max-width:760px}
 .setup-card{padding:18px;border:1px solid #344f75;border-radius:18px;background:#111f37}
-#setup-summary{max-width:760px;margin-top:20px}
+#setup-summary{max-width:760px;margin-top:20px;border-color:#2b806e;background:#102c2e}
 #setup-summary .actions{justify-content:flex-end}
 .setup-card label{display:block;font-weight:700}
 .setup-card select{display:block;width:100%;margin:10px 0;background:#101c31}
@@ -225,7 +225,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <div id="controller-card" class="setup-card"><h3>Mando Bluetooth</h3><p>Elige la identidad guardada del mando que encenderá la consola. El mando físico debe estar apagado durante la verificación.</p><label for="setup-controller">Identidad del mando</label><select id="setup-controller"><option value="">Elige una identidad</option></select><div class="actions"><button id="open-verify-controller" type="button" class="primary" disabled>Verificar mando Bluetooth</button></div><small id="setup-controller-status" role="status"></small><div id="lab-import" hidden><label for="lab-controller">Identidad anterior en Home Assistant</label><select id="lab-controller"><option value="">Elige una identidad para importar</option></select><small>Se copiará y verificará. El original permanecerá en su ubicación.</small><div class="actions"><button id="import-lab-controller" type="button" disabled>Importar identidad anterior</button></div><small id="lab-import-status" role="status"></small></div></div>
 <div id="switch-card" class="setup-card"><label for="setup-switch">Enchufe de alimentación</label><select id="setup-switch" aria-describedby="setup-switch-help"><option value="">Sin enchufe</option></select><small id="setup-switch-help">Los interruptores de Home Assistant se cargan al abrir esta pantalla.</small><small id="setup-switch-count"></small><div class="actions"><button id="save-switch" type="button" class="primary" disabled>Guardar elección de enchufe</button></div><small id="save-switch-status" role="status"></small></div>
 </div>
-<section id="setup-summary" class="setup-card" hidden><h3>Configuración guardada</h3><p>Apaga la consola y espera a que termine. Después pulsa Encender para probar la configuración completa.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
+<section id="setup-summary" class="setup-card" hidden><h3 id="setup-success-title">Configuración lista</h3><p>Apaga la consola y espera a que termine. Después pulsa Encender para probar la configuración completa.</p><p id="setup-power-help" class="muted"></p><div class="actions"><button id="setup-start" type="button" class="primary" disabled>Encender</button></div><p id="setup-power-result" role="status"></p></section>
 <dialog id="verify-controller-dialog" aria-labelledby="verify-controller-title"><h2 id="verify-controller-title">Verificar mando Bluetooth</h2><p id="verify-controller-description"></p><p>Apaga el mando físico antes de iniciar. La app usará brevemente su identidad guardada y devolverá el adaptador Bluetooth al sistema al terminar.</p><p id="verify-controller-status" role="status"></p><div class="actions"><button id="cancel-verify-controller" type="button">Cancelar</button><button id="confirm-verify-controller" type="button" class="primary">Ya apagué el mando · Verificar</button></div></dialog>
 <p id="setup-validation" aria-live="polite"></p><p id="setup-notice" role="status"></p>
 <section class="section" aria-labelledby="setup-diagnostics-title"><h3 id="setup-diagnostics-title">Diagnóstico</h3>
@@ -1597,6 +1597,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   }
   renderSummaryPowerTest(){
     if(!this.cfg||!this.ha||!this.q("#setup-start"))return;
+    this.q("#setup-success-title").textContent=this.powerTestVerified===true?
+      "Encendido comprobado":"Configuración lista";
     const oldButton=this.cfg.start_button&&this.ha.states[this.cfg.start_button];
     const legacy=!!oldButton&&oldButton.state!=="unavailable";
     const rest=this.restWakeAvailable===true&&this.consoleState==="rest";
