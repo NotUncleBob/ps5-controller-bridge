@@ -316,7 +316,7 @@ class AppTests(unittest.TestCase):
                     result = json.load(response)
                 self.assertEqual(result, {"ok": True, "verified": True,
                                           "profile": "user_7"})
-                verify.assert_called_once_with("192.168.1.8", "user_7", "spa")
+                verify.assert_called_once_with("192.168.1.8", "user_7", "spa", None)
                 httpd.ingress = True
                 with self.assertRaises(HTTPError) as denied:
                     urlopen(request("192.168.1.8"), timeout=3)

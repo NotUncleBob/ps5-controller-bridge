@@ -681,13 +681,16 @@ static int run_session(const Profile *p, const Conf *conf, const Action *acts, i
   // user typed that works is saved with the profile. The console allows a few wrong ones; rp stops at three.
   char used[8] = {0};
   bool typed = false;
+  // PS5 Connect can supply one edited code over stdin. Let the console validate
+  // it before saving it, without trying the previous code first.
+  const bool input_override = getenv("RP_LOGIN_STDIN") != NULL;
   for (int tries = 0; !wait_for(is_connected, 20000) && S.login_pin && !S.quit && tries < 3; tries++) {
     char code[8] = {0}, in[128] = {0}, e[160];
     const char *env = getenv("RP_PASSCODE");
-    if (!tries && p->passcode[0]) {
+    if (!input_override && !tries && p->passcode[0]) {
       snprintf(code, sizeof(code), "%s", p->passcode);
       say("la consola pide el código de acceso de %s: mando el guardado", p->name);
-    } else if (!tries && env && *env && !creds_passcode_digits(env, code, e, sizeof(e))) {
+    } else if (!input_override && !tries && env && *env && !creds_passcode_digits(env, code, e, sizeof(e))) {
       say("la consola pide el código de acceso de %s: mando RP_PASSCODE", p->name);
     } else {
       if (tries) fprintf(stderr, "rp: la consola no aceptó ese código\n");

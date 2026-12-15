@@ -22,7 +22,7 @@ from bluetooth_live import BluetoothLive, BluetoothLiveError
 from controllers import ControllerProfilesError, archive_controller_profile, check_controller_backups, list_controller_profiles, restore_controller_profile
 from remote_play import RemotePlay, RemotePlayActionError, RemotePlayError
 
-VERSION = "0.3.12"
+VERSION = "0.3.14"
 NAVIGATION = Path(__file__).with_name("navigation.js").read_text(encoding="utf-8")
 NAVIGATION_HASH = base64.b64encode(hashlib.sha256(NAVIGATION.encode()).digest()).decode()
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
@@ -289,9 +289,14 @@ class Handler(BaseHTTPRequestHandler):
             elif route == "/api/rp/verify":
                 if request.get("console_ip") != configured_ip():
                     raise ValueError("The local app is configured for another console")
-                result = RemotePlay(RP_DATA, RP_BINARY).verify_session(
-                    request["console_ip"], request.get("profile"),
-                    request.get("language", "eng"))
+                try:
+                    result = RemotePlay(RP_DATA, RP_BINARY).verify_session(
+                        request["console_ip"], request.get("profile"),
+                        request.get("language", "eng"), request.get("passcode"))
+                except RemotePlayActionError as exc:
+                    LOGGER.warning("Remote Play verification failed: %s", exc.code)
+                    self.send_json({"ok": False, "reason": exc.code, "error": str(exc)}, 400)
+                    return
             elif route == "/api/rp/open":
                 if request.get("console_ip") != configured_ip():
                     raise ValueError("The local app is configured for another console")

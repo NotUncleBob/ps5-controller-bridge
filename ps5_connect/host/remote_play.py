@@ -78,9 +78,13 @@ class RemotePlay:
     def confirm_home(self, console_ip: str, profile: str, language: str = "eng") -> dict:
         return self._control(console_ip, profile, "gohome", None, language)
 
-    def verify_session(self, console_ip: str, profile: str, language: str = "eng") -> dict:
+    def verify_session(self, console_ip: str, profile: str, language: str = "eng",
+                       passcode: str | None = None) -> dict:
         """Authenticate a saved pairing without pressing a console button."""
-        if self._control(console_ip, profile, "200ms", None, language).get("confirmed") is not True:
+        if passcode is not None and (not isinstance(passcode, str) or not PASSCODE.fullmatch(passcode)):
+            raise RemotePlayError("Invalid profile access code")
+        if self._control(console_ip, profile, "200ms", None, language,
+                         passcode=passcode).get("confirmed") is not True:
             raise RemotePlayError("Remote Play session was not confirmed")
         return {"verified": True, "profile": profile}
 
@@ -97,7 +101,7 @@ class RemotePlay:
 
     def _control(self, console_ip: str, profile: str, action: str,
                  title: str | None, language: str, *, category: str = "game",
-                 index: int | None = None) -> dict:
+                 index: int | None = None, passcode: str | None = None) -> dict:
         console_ip = private_ipv4(console_ip)
         if not isinstance(profile, str) or not NAME.fullmatch(profile) or profile not in self.profiles():
             raise RemotePlayError("Selected Remote Play profile is not paired")
@@ -114,13 +118,17 @@ class RemotePlay:
         env = {"HOME": str(self.data), "RP_COVERS": str(covers),
                "RP_OCR_LANG": language, "LANG": "C.UTF-8",
                "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        # Only an explicit edit overrides the stored code. Never put it in argv or env.
+        if passcode is not None:
+            env["RP_LOGIN_STDIN"] = "1"
         with (self.data / "rp.lock").open("a") as lock_file:
             try:
                 fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
                 raise RemotePlayActionError("Another Remote Play action is running", "busy") from exc
             try:
-                result = subprocess.run(args, stdin=subprocess.DEVNULL,
+                result = subprocess.run(args, **({"input": passcode + "\n"} if passcode is not None
+                                                 else {"stdin": subprocess.DEVNULL}),
                                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                         text=True, encoding="utf-8", errors="replace",
                                         env=env, timeout=90, check=False)
@@ -128,7 +136,10 @@ class RemotePlay:
                 raise RemotePlayActionError("Remote Play did not finish", "failed") from exc
         if result.returncode:
             report = result.stderr or ""
-            code = ("no_session" if "no abrió la sesión" in report else
+            code = ("passcode_rejected" if "no aceptó ese código" in report else
+                    "passcode_required" if "no se ingresó uno válido" in report else
+                    "busy" if "sigue ocupado" in report else
+                    "no_session" if "no abrió la sesión" in report else
                     "no_answer" if "no respondió a la solicitud de sesión" in report else
                     "not_allowed" if "0x80108b12" in report else
                     "connect_failed" if "no conectó" in report else "failed")

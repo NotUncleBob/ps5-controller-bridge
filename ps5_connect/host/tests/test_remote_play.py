@@ -17,12 +17,35 @@ ACCOUNT = "AQIDBAUGBwg="
 
 
 class RemotePlayTests(unittest.TestCase):
+    def test_verify_edited_code_uses_stdin_and_reports_only_safe_reason(self):
+        client = remote_play.RemotePlay(Path("/nonexistent/ps5-connect-test"))
+        with (mock.patch.object(client, "profiles", return_value=["user_7"]),
+              mock.patch.object(Path, "open", mock.mock_open()),
+              mock.patch.object(remote_play.fcntl, "flock"),
+              mock.patch.object(subprocess, "run") as run):
+            run.return_value = SimpleNamespace(returncode=1, stderr="no aceptó ese código 0421")
+            with self.assertRaises(remote_play.RemotePlayActionError) as rejected:
+                client.verify_session("192.168.1.8", "user_7", passcode="0421")
+            self.assertEqual(rejected.exception.code, "passcode_rejected")
+            self.assertNotIn("0421", str(rejected.exception))
+            self.assertEqual(run.call_args.kwargs["input"], "0421\n")
+            self.assertNotIn("0421", str(run.call_args.args))
+            self.assertNotIn("0421", str(run.call_args.kwargs["env"]))
+            run.return_value.stderr = "el perfil tiene código de acceso y no se ingresó uno válido"
+            with self.assertRaises(remote_play.RemotePlayActionError) as missing:
+                client.verify_session("192.168.1.8", "user_7")
+            self.assertEqual(missing.exception.code, "passcode_required")
+            self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
+            with self.assertRaises(remote_play.RemotePlayError):
+                client.verify_session("192.168.1.8", "user_7", passcode="12345678")
+            self.assertEqual(run.call_count, 2)
+
     def test_verify_saved_session_sends_no_button(self):
         client = remote_play.RemotePlay(Path("/nonexistent/ps5-connect-test"))
         with mock.patch.object(client, "_control", return_value={"confirmed": True}) as control:
             result = client.verify_session("192.168.1.8", "user_7", "spa")
         self.assertEqual(result, {"verified": True, "profile": "user_7"})
-        control.assert_called_once_with("192.168.1.8", "user_7", "200ms", None, "spa")
+        control.assert_called_once_with("192.168.1.8", "user_7", "200ms", None, "spa", passcode=None)
         with mock.patch.object(client, "_control", return_value={"confirmed": False}):
             with self.assertRaisesRegex(remote_play.RemotePlayError, "not confirmed"):
                 client.verify_session("192.168.1.8", "user_7")
