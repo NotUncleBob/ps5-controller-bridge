@@ -2,7 +2,9 @@
 
 Estado: diseño vigente al 15 de diciembre de 2026. El repositorio independiente es local y todavía no está publicado. La fusión está en desarrollo; las partes comprobadas se enumeran a continuación.
 
-## Estado de implementación
+## Estado de implementación (registro previo)
+
+Las observaciones siguientes describen la primera instalación de desarrollo. El código 0.3.4 de este repositorio ya incluye envío condicional de PS5Upload, encendido Bluetooth con identidad guardada y una sesión de mando en vivo de cinco segundos ociosa y veinte segundos máximos. Se probó con simulaciones; todavía faltan despliegue y prueba física en HAOS. El desarrollo y los cambios se mantienen únicamente en `ps5-controller-bridge`, conforme al alcance indicado por el usuario.
 
 - La app local de Home Assistant y la integración AVA1 de PS5 Connect están instaladas como desarrollo. La app detecta el estado DDP de la consola; la integración y el panel 0.1.2 están cargados.
 - La lectura real devolvió cuatro perfiles, 92 títulos con inventario completo y 92 carátulas. El panel muestra biblioteca y perfiles.
@@ -30,7 +32,7 @@ PS5 Connect será un solo producto para el usuario, compuesto por:
 2. Una integración de Home Assistant, encargada de datos y servicios AVA1, entidades, biblioteca, portadas y panel.
 3. Una interfaz unificada, con asistente de instalación y panel cotidiano.
 
-El repositorio de desarrollo y de la app de HA será ps5-connect. La app tendrá su carpeta ps5_connect y el manifiesto repository.yaml. Para distribuir también la integración mediante Marketplace/HACS se preparará un repositorio de distribución separado, generado de esta fuente, porque ese canal no acepta una app de HA dentro del mismo repositorio de la integración. El diseño mantiene una sola fuente de código y evita dos implementaciones mantenidas a mano.
+El repositorio de desarrollo y de la app de HA es `ps5-controller-bridge`. La app tiene su carpeta `ps5_connect` y el manifiesto `repository.yaml`. Si se distribuye la integración mediante Marketplace/HACS, el paquete se generará desde esta fuente. Se mantiene una sola fuente de código.
 
 Instalar el paquete de HA es el requisito técnico para mostrar el asistente. Dentro del asistente, el orden visible será: preparar la consola, comprobar el loader, disponer de PS5Upload y solo entonces activar el perfil y las entidades de PS5 Connect. No se presentará la instalación del paquete como si hubiera ocurrido después de su propio asistente.
 

@@ -20,7 +20,7 @@ from .ava_wire import PairingError
 from .catalog import retain_titles
 from .covers import fetch_icon, missing_icons, save_icon
 from .dashboard import register_assets, schedule_panel
-from .host_client import HostConsoleMismatch, HostError, archive_controller, bluetooth_status, check_controller_backups, controller_profiles, import_lab_controller, lab_controller_profiles, open_scanned_title, pair_remote_play, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_bluetooth, start_slow_scan, verify_bluetooth, wake_from_rest
+from .host_client import HostConsoleMismatch, HostError, archive_controller, bluetooth_status, check_controller_backups, close_bluetooth_live, controller_profiles, import_lab_controller, lab_controller_profiles, open_bluetooth_live, open_scanned_title, pair_remote_play, press_bluetooth_live, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_bluetooth, start_slow_scan, verify_bluetooth, wake_from_rest
 from .profiles import activate_user, generate_pin, prepare_user, profile_users, users_with_avatars, validate_pin_status
 from .release_status import ReleaseStatus
 from .ps5upload_start import start_ps5upload
@@ -155,7 +155,8 @@ async def async_setup(hass, config):
         name = call.service
         if name in ("reset_setup", "restore_setup", "archive_controller", "import_lab_controller",
                     "pair_remote_play", "remove_remote_play", "wake_from_rest",
-                    "bluetooth_status", "verify_bluetooth", "start_bluetooth"):
+                    "bluetooth_status", "verify_bluetooth", "start_bluetooth",
+                    "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live"):
             try:
                 await hass.async_add_executor_job(
                     require_host_console, entry.data["console"])
@@ -165,6 +166,7 @@ async def async_setup(hass, config):
         if engine is None and not slow_launch and name not in (
                 "setup_status", "save_equipment", "save_switch", "list_games", "start_slow_scan", "slow_scan_status",
                 "bluetooth_status", "verify_bluetooth", "start_bluetooth",
+                "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
                 "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "pair_remote_play", "remove_remote_play", "wake_from_rest", "check_direct",
                 "reset_setup", "restore_setup", "archive_controller", "import_lab_controller"):
             raise HomeAssistantError("Pair PS5Upload before using console services")
@@ -612,6 +614,29 @@ async def async_setup(hass, config):
                     return result
                 except HostError as exc:
                     raise HomeAssistantError(str(exc)) from exc
+            if name in ("open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live"):
+                try:
+                    if name == "open_bluetooth_live":
+                        selected = entry.options.get("setup_bt_controller")
+                        if not selected or entry.options.get("setup_bt_verified") is not True:
+                            raise HomeAssistantError("Verify a saved Bluetooth identity first")
+                        if call.data.get("confirmed") is not True:
+                            raise HomeAssistantError("Confirm that the physical controller is turned off")
+                        details = await hass.async_add_executor_job(bluetooth_status, selected)
+                        from .ava_wire import address
+                        console_ip, _ = address(entry.data["console"])
+                        result = await hass.async_add_executor_job(
+                            open_bluetooth_live, console_ip, selected)
+                        if result["type"] != details["type"]:
+                            raise HomeAssistantError("The controller identity changed during connection")
+                        return result
+                    if name == "press_bluetooth_live":
+                        return await hass.async_add_executor_job(
+                            press_bluetooth_live, call.data["session_id"], call.data["button"])
+                    return await hass.async_add_executor_job(
+                        close_bluetooth_live, call.data["session_id"])
+                except HostError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
             if name in ("start_slow_scan", "slow_scan_status"):
                 if entry.options.get("setup_has_jailbreak") is not False:
                     raise HomeAssistantError("Choose the setup route without jailbreak first")
@@ -645,12 +670,12 @@ async def async_setup(hass, config):
         except (EngineError, PairingError) as exc:
             raise HomeAssistantError(str(exc)) from exc
 
-    names = ("check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth",
+    names = ("check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status",
              "launch", "stop", "suspend", "resume", "power", "import_lab_controller")
-    required_response = {"check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth",
+    required_response = {"check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status"}
-    admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
+    admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live", "pair_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
     for name in names:
         fields = {vol.Optional("entry_id"): str}
         if name == "operations":
@@ -675,6 +700,15 @@ async def async_setup(hass, config):
         elif name == "start_bluetooth":
             fields[vol.Optional("language", default="eng")] = vol.In(
                 ["eng", "spa", "deu", "fra", "ita", "nld"])
+        elif name == "open_bluetooth_live":
+            fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
+        elif name == "press_bluetooth_live":
+            fields[vol.Required("session_id")] = vol.All(str, vol.Match(r"^[0-9a-f]{32}$"))
+            fields[vol.Required("button")] = vol.In(
+                ["left", "up", "right", "down", "cross", "circle", "square",
+                 "triangle", "l1", "l2", "r1", "r2", "create", "options", "ps"])
+        elif name == "close_bluetooth_live":
+            fields[vol.Required("session_id")] = vol.All(str, vol.Match(r"^[0-9a-f]{32}$"))
         elif name == "save_switch":
             fields[vol.Optional("switch_entity_id", default="")] = str
         elif name == "save_title":

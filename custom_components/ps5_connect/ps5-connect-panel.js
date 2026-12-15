@@ -203,9 +203,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <div id="notice" role="status"></div>
 <section id="accounts" class="section" hidden><div class="row"><h2>Usuarios</h2><button id="refresh-users" type="button">Actualizar</button></div><div id="users"></div>
 <div id="pin"><div class="row"><h3>Remote Play</h3><button id="generate-pin" type="button">Generar PIN</button></div><div id="pin-status" role="status" class="muted">Sin PIN activo.</div></div></section>
-<section id="controller-ui" class="section"><div class="row"><h2>Mando</h2><small>Vista previa</small></div>
-<p class="muted">El código se escribe aquí sin pulsar botones en la consola. El mando en vivo estará disponible cuando se conecte el servicio Bluetooth.</p>
-<div class="actions"><button id="show-code" type="button">Código del perfil</button><button id="show-controller" type="button">Ver mando Bluetooth</button></div></section>
+<section id="controller-ui" class="section"><div class="row"><h2>Mando</h2></div>
+<p class="muted">El código del perfil se escribe aquí. Para enviar botones a la consola, usa una identidad Bluetooth verificada con el mando físico apagado.</p>
+<div class="actions"><button id="show-code" type="button">Código del perfil</button><button id="show-controller" type="button">Abrir mando Bluetooth</button></div></section>
 <section class="section"><h2>En ejecución</h2><div class="live"></div></section>
 <section class="section"><div class="row"><h2>Biblioteca</h2><small id="count"></small></div>
 <nav><button id="all" class="selected">Todos</button><button id="recent">Recientes</button><input type="search" placeholder="Buscar por nombre o ID" aria-label="Buscar juegos"></nav>
@@ -240,7 +240,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#generate-pin").onclick = () => this.generatePin();
     this.q("#show-code").onclick = () => this.showPad("code");
     this.q("#show-controller").onclick = () => this.showPad("live");
-    this.q("#pad-dialog").addEventListener("close", event => event.target.replaceChildren());
+    this.q("#pad-dialog").addEventListener("close", event => {
+      void this.closeLivePad();
+      event.target.replaceChildren();
+    });
     this.q("#tab-panel").onclick = () => this.showView("panel");
     this.q("#tab-setup").onclick = () => this.showView("setup");
     this.q("#main-tabs").onkeydown = event => {
@@ -1049,7 +1052,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.equipmentStored?.controller_type!=="none"?"Verificado · "+this.controllerName:
       this.bluetoothAvailable?"Disponible · sin verificar":
       this.controllerProfilesAvailable?(identityCount===1?"1 identidad":
-        identityCount+" identidades")+" · control pendiente":"App local no disponible";
+        identityCount+" identidades")+" · verificación pendiente":"App local no disponible";
     this.q("#diag-power").textContent=this.powerTestVerified?"Encendido comprobado":
       this.bluetoothStartAvailable?"Bluetooth listo":
       this.restWakeAvailable?"Desde reposo":"Desde apagado pendiente";
@@ -1367,6 +1370,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   disconnectedCallback(){
     clearInterval(this.profileTimer);this.profileTimer=null;
     clearInterval(this.powerTimer);this.powerTimer=null;
+    void this.closeLivePad();
   }
   node(tag, text, cls="") {
     const e = document.createElement(tag); e.className=cls; e.textContent=text; return e;
@@ -1556,17 +1560,119 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
           note.textContent="Código local: "+event.detail.value.length+" de 4 botones. Todavía no se guarda en Home Assistant.";
         });
       }else{
-        pad.labels={liveHint:"Vista previa. Los botones no envían pulsaciones a la consola.",
-          states:{disconnected:"Servicio Bluetooth pendiente"}};
+        pad.labels={liveHint:"Cada toque envía una pulsación. La sesión se cierra tras cinco segundos sin usarla."};
         pad.state="disconnected";
         pad.setAttribute("disabled","");
-        pad.addEventListener("ps5-button-press",event=>event.stopPropagation());
+        pad.addEventListener("ps5-button-press",event=>{
+          event.stopPropagation();
+          this.queueLiveButton(pad,note,event.detail.button);
+        });
       }
       pad.addEventListener("ps5-pad-close",()=>dialog.close());
-      dialog.replaceChildren(note,pad);
+      if(code)dialog.replaceChildren(note,pad);
+      else{
+        note.textContent="Apaga el mando físico antes de conectar. La sesión se cerrará automáticamente.";
+        const actions=this.node("div","","actions");
+        const connect=this.button("Ya apagué el mando · Conectar",()=>this.openLivePad(pad,note,connect),"primary");
+        connect.disabled=!this.ha?.user?.is_admin;
+        if(connect.disabled)note.textContent="Solo una persona administradora puede conectar el mando.";
+        actions.append(connect);
+        dialog.replaceChildren(note,pad,actions);
+      }
     }catch{
       dialog.replaceChildren(this.node("p","No se pudo cargar el mando visual.","muted"),
         this.button("Cerrar",()=>dialog.close()));
+    }
+  }
+  async openLivePad(pad,note,button){
+    if(button.disabled||!this.ha?.user?.is_admin)return;
+    button.disabled=true;pad.state="connecting";
+    note.textContent="Conectando el mando a la consola…";
+    try{
+      const answer=await this.ha.callService("ps5_connect","open_bluetooth_live",
+        {entry_id:this.cfg.entry,confirmed:true},undefined,true,true);
+      const result=this.serviceResult(answer);
+      if(!/^[0-9a-f]{32}$/.test(result?.session_id||"")||
+        !Number.isFinite(result.remaining_seconds)||result.remaining_seconds<=0||
+        result.remaining_seconds>20)throw new Error("Sesión sin verificar");
+      if(!this.q("#pad-dialog").open){
+        this.livePadSession=result.session_id;
+        await this.closeLivePad();
+        return;
+      }
+      this.livePadSession=result.session_id;
+      this.livePadQueue=[];
+      this.livePadLastActivity=Date.now();
+      this.livePadEnd=Date.now()+result.remaining_seconds*1000;
+      pad.removeAttribute("disabled");pad.state="ready";
+      note.textContent="Mando conectado. Toca un botón para enviarlo.";
+      button.hidden=true;
+      this.livePadTimer=setInterval(()=>{
+        const remaining=Math.max(0,(this.livePadEnd-Date.now())/1000);
+        pad.setAttribute("remaining-seconds",String(remaining));
+        if(remaining<=0||Date.now()-this.livePadLastActivity>=5000){
+          pad.setAttribute("disabled","");pad.state="disconnected";
+          note.textContent="La sesión terminó. Apaga el mando físico y vuelve a conectar si necesitas más botones.";
+          button.hidden=false;
+          void this.closeLivePad();
+        }
+      },250);
+    }catch{
+      pad.state="error";
+      note.textContent="No se pudo conectar. Verifica la identidad Bluetooth, apaga el mando físico y vuelve a intentarlo.";
+    }finally{button.disabled=false;}
+  }
+  queueLiveButton(pad,note,button){
+    if(!this.livePadSession||pad.hasAttribute("disabled"))return;
+    if((this.livePadQueue||[]).length>=32){
+      note.textContent="Espera a que terminen las pulsaciones anteriores.";
+      return;
+    }
+    this.livePadLastActivity=Date.now();
+    this.livePadQueue.push(button);
+    this.startLiveDrain(pad,note);
+  }
+  startLiveDrain(pad,note){
+    if(this.livePadDrainPromise||!this.livePadSession||!this.livePadQueue?.length)return;
+    this.livePadDrainPromise=this.drainLiveButtons(pad,note).finally(()=>{
+      this.livePadDrainPromise=null;
+      this.startLiveDrain(pad,note);
+    });
+  }
+  async drainLiveButtons(pad,note){
+    while(this.livePadSession&&this.livePadQueue?.length){
+      const button=this.livePadQueue.shift(),session_id=this.livePadSession;
+      pad.state="sending";
+      try{
+        const answer=await this.ha.callService("ps5_connect","press_bluetooth_live",
+          {entry_id:this.cfg.entry,session_id,button},undefined,true,true);
+        const result=this.serviceResult(answer);
+        if(result?.sent!==true||result.button!==button)throw new Error("Pulsación sin confirmar");
+        if(this.livePadSession!==session_id)return;
+        note.textContent="Pulsación enviada: "+(pad.labels?.buttons?.[button]||button)+".";
+        this.livePadLastActivity=Date.now();
+        this.livePadEnd=Date.now()+Math.min(20,Number(result.remaining_seconds)||0)*1000;
+        pad.state="ready";
+      }catch{
+        this.livePadQueue=[];
+        pad.setAttribute("disabled","");pad.state="error";
+        note.textContent="No se confirmó la pulsación. Cierra y vuelve a abrir el mando.";
+        void this.closeLivePad();
+        return;
+      }
+    }
+  }
+  async closeLivePad(){
+    clearInterval(this.livePadTimer);this.livePadTimer=null;
+    this.livePadQueue=[];
+    const session_id=this.livePadSession;
+    this.livePadSession=null;
+    if(!session_id||!this.ha||!this.cfg)return;
+    try{
+      await this.ha.callService("ps5_connect","close_bluetooth_live",
+        {entry_id:this.cfg.entry,session_id},undefined,true,true);
+    }catch{
+      this.q("#notice").textContent="No se pudo confirmar que el adaptador Bluetooth volvió al sistema.";
     }
   }
   serviceResult(value){

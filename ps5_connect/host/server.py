@@ -16,16 +16,18 @@ import ddp
 from library_scan import SlowLibrary
 from lab_import import available as available_lab_profiles, import_profile as import_lab_profile
 from bluetooth_power import BluetoothPower
+from bluetooth_live import BluetoothLive, BluetoothLiveError
 from controllers import ControllerProfilesError, archive_controller_profile, check_controller_backups, list_controller_profiles, restore_controller_profile
 from remote_play import RemotePlay, RemotePlayActionError, RemotePlayError
 
-VERSION = "0.3.3"
+VERSION = "0.3.4"
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
 RP_DATA = Path(os.environ.get("PS5_CONNECT_RP_DATA", "/data/remote_play"))
 CONTROLLER_DATA = Path(os.environ.get("PS5_CONNECT_CONTROLLER_DATA", "/data/controllers"))
 RP_BINARY = os.environ.get("PS5_CONNECT_RP_BINARY", "/usr/local/bin/rp")
 SLOW_LIBRARY = SlowLibrary(RP_DATA, RP_BINARY)
 BLUETOOTH_POWER = BluetoothPower(CONTROLLER_DATA.parent)
+BLUETOOTH_LIVE = BluetoothLive(BLUETOOTH_POWER)
 CAPABILITIES = {
     "ddp_status": True,
     "ddp_discovery": True,
@@ -34,6 +36,7 @@ CAPABILITIES = {
     "controller_profiles": True,
     "library_scan": False,
     "bluetooth": False,
+    "controller_live": False,
     "power": False,
 }
 LOGGER = logging.getLogger("ps5_connect.host")
@@ -43,7 +46,7 @@ def capabilities() -> dict:
     registered = Path(RP_BINARY).is_file()
     radio = Path("/sys/class/bluetooth/hci0").exists()
     return {**CAPABILITIES, "remote_play": registered, "rest_wake": registered,
-            "library_scan": registered, "bluetooth": radio,
+            "library_scan": registered, "bluetooth": radio, "controller_live": radio,
             "power": radio and configured_ip() is not None}
 
 
@@ -221,6 +224,7 @@ class Handler(BaseHTTPRequestHandler):
         if route not in ("/api/rp/pair", "/api/rp/wake", "/api/rp/remove", "/api/rp/scan/start",
                          "/api/rp/open",
                          "/api/bt/verify", "/api/bt/start",
+                         "/api/bt/live/open", "/api/bt/live/press", "/api/bt/live/close",
                          "/api/rp/reset", "/api/rp/restore", "/api/controllers/archive",
                          "/api/controllers/restore", "/api/controllers/check-backups",
                          "/api/controllers/lab/import"):
@@ -233,7 +237,19 @@ class Handler(BaseHTTPRequestHandler):
             request = json.loads(self.rfile.read(length))
             if not isinstance(request, dict):
                 raise ValueError("Invalid request body")
-            if route in ("/api/bt/verify", "/api/bt/start"):
+            if route in ("/api/bt/live/open", "/api/bt/live/press", "/api/bt/live/close"):
+                if route == "/api/bt/live/open":
+                    if request.get("console_ip") != configured_ip():
+                        raise ValueError("The local app is configured for another console")
+                    if request.get("confirmed") is not True:
+                        raise ValueError("Confirm that the physical controller is turned off")
+                    result = BLUETOOTH_LIVE.open(request.get("name"))
+                elif route == "/api/bt/live/press":
+                    result = BLUETOOTH_LIVE.press(request.get("session_id"),
+                                                  request.get("button"))
+                else:
+                    result = BLUETOOTH_LIVE.close(request.get("session_id"))
+            elif route in ("/api/bt/verify", "/api/bt/start"):
                 if request.get("console_ip") != configured_ip():
                     raise ValueError("The local app is configured for another console")
                 if route == "/api/bt/verify":
@@ -313,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
                         request.get("console_ip"), request.get("profile"),
                         request.get("account_id_b64"), request.get("pin"),
                         request.get("passcode", ""))
-        except (RemotePlayError, ControllerProfilesError, ValueError) as exc:
+        except (RemotePlayError, ControllerProfilesError, BluetoothLiveError, ValueError) as exc:
             self.send_json({"ok": False, "error": str(exc)}, 400)
             return
         except OSError:

@@ -7,6 +7,7 @@ Modes:
     verify       connect, authenticate, open the encrypted HID channel; no buttons
     cross        one ✕ once the console accepts input
     sequence     a button sequence (--sequence), refused before connecting if it does not fit the input window
+    interactive  accept single button commands on stdin for up to 20 s, closing after 5 s idle
     early-cross  connect, wait until the console accepts input, poll DDP (--console-ip) and press ✕ the moment it
                  answers "200" (the "wasn't turned off properly" notice is already up then); --dry-run: no press
 
@@ -15,6 +16,7 @@ never printed. The adapter always goes back to BlueZ with its own address (radio
 """
 import argparse
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -25,7 +27,7 @@ import time
 import zlib
 from pathlib import Path
 
-from .models import (DEFAULT_PRODUCT, DUALSHOCK4, FEATURE_SIZES, GAP_MS, INPUT_WINDOW, button_state, ds4_input,
+from .models import (DEFAULT_PRODUCT, DUALSHOCK4, FACE, FEATURE_SIZES, GAP_MS, HAT, INPUT_WINDOW, button_state, ds4_input,
                      dualsense_input, parse_sequence, plan_seconds, validate_feature)
 from .radio import Adapter, AdapterError, radio_session
 from .records import check_identity, controller_dir, mac_bytes_le, record_path, validate_mac
@@ -395,6 +397,61 @@ async def run_mode(pad, ctx):
     if ctx.mode == 'verify':
         out(stage='verified')
         return
+    if ctx.mode == 'interactive':
+        await pad.wait_calibration()
+        reader = asyncio.StreamReader(limit=512)
+        protocol = asyncio.StreamReaderProtocol(reader)
+        transport, _ = await loop.connect_read_pipe(lambda: protocol, sys.stdin.buffer)
+        start = last = time.monotonic()
+        budget = min(20.0, ctx.budget - 1)
+        out(stage='interactive_ready', remaining_seconds=round(budget, 1))
+        pending = asyncio.create_task(reader.readline())
+        reason = 'closed'
+        try:
+            while True:
+                now = time.monotonic()
+                if now - start >= budget:
+                    reason = 'time_limit'
+                    break
+                if now - last >= 5:
+                    reason = 'idle_limit'
+                    break
+                done, _ = await asyncio.wait((pending,), timeout=.05)
+                if not done:
+                    pad.idle()
+                    continue
+                line = pending.result()
+                if not line:
+                    break
+                pending = asyncio.create_task(reader.readline())
+                try:
+                    command = json.loads(line)
+                except (ValueError, UnicodeDecodeError):
+                    command = None
+                if not isinstance(command, dict):
+                    out(stage='button_rejected', error='Invalid button command')
+                    continue
+                if command.get('command') == 'close':
+                    break
+                button = command.get('button')
+                request_id = command.get('id')
+                if (not isinstance(button, str) or
+                        button not in FACE and button not in HAT or
+                        type(request_id) is not int or not 1 <= request_id <= 1000):
+                    out(stage='button_rejected', id=request_id, error='Invalid button')
+                    continue
+                await pad.press(button, 100, start, budget)
+                last = time.monotonic()
+                out(stage='button_sent', id=request_id, button=button,
+                    remaining_seconds=round(max(0, budget - (last - start)), 1))
+        finally:
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+            transport.close()
+            with contextlib.suppress(Exception):
+                pad.idle()
+        out(stage='interactive_done', reason=reason)
+        return
     if ctx.mode == 'early-cross':
         start = time.monotonic()
         while time.monotonic() - start < 15:
@@ -461,6 +518,7 @@ def summarize(ctx, error):
     mode = ctx.mode if ctx else None
     if error is None:
         done = {'wake': 'wake_done', 'verify': 'verified', 'cross': 'cross_sent', 'sequence': 'sequence_done',
+                'interactive': 'interactive_done',
                 'early-cross': 'dry_run_nothing_pressed' if ctx and ctx.dry_run else 'cross_sent'}.get(mode)
         ok = done in EVENTS
     else:
@@ -477,7 +535,7 @@ def summarize(ctx, error):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog='python -m ps5ctl.bt.emulate')
-    p.add_argument('mode', choices=['wake', 'verify', 'cross', 'sequence', 'early-cross'])
+    p.add_argument('mode', choices=['wake', 'verify', 'cross', 'sequence', 'interactive', 'early-cross'])
     p.add_argument('--data', required=True)
     p.add_argument('--controller', required=True)
     p.add_argument('--console-bt', default='')
@@ -495,7 +553,7 @@ def main(argv=None):
     start = time.monotonic()
     try:
         ctx = build_context(args)
-        seconds = 60 if ctx.mode in ('sequence', 'early-cross') else 45
+        seconds = 60 if ctx.mode in ('sequence', 'early-cross', 'interactive') else 45
         with radio_session(ctx.adapter, ctx.data, seconds + 40):
             ctx.original = ctx.adapter.saved()['address']
             asyncio.run(asyncio.wait_for(session(ctx), seconds))

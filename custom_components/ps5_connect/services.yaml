@@ -58,6 +58,38 @@ verify_bluetooth:
 start_bluetooth:
   name: Turn on the console with Bluetooth
   description: Use the verified controller identity to wake the configured console and wait for its response. Administrator only.
+open_bluetooth_live:
+  name: Open controller session
+  description: With the real controller off, open a short Bluetooth session using the verified identity. Administrator only.
+  fields:
+    confirmed:
+      name: Physical controller is off
+      required: true
+      selector:
+        boolean:
+press_bluetooth_live:
+  name: Press controller button
+  description: Send one button in the current controller session. Administrator only.
+  fields:
+    session_id:
+      name: Session ID
+      required: true
+      selector:
+        text:
+    button:
+      name: Button
+      required: true
+      selector:
+        text:
+close_bluetooth_live:
+  name: Close controller session
+  description: Close the controller session and confirm adapter restoration. Administrator only.
+  fields:
+    session_id:
+      name: Session ID
+      required: true
+      selector:
+        text:
 running_games:
   name: Running games
   description: List running applications.

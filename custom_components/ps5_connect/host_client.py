@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from urllib.parse import quote
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -168,6 +169,40 @@ def start_bluetooth(console_ip: str, name: str, profile: str,
             "repair_cross_sent": result.get("repair_cross_sent") is True,
             "remote_play_confirmed": result.get("remote_play_confirmed") is True,
             "application_opened": result.get("application_opened") is True}
+
+
+def open_bluetooth_live(console_ip: str, name: str) -> dict:
+    result = _request("/api/bt/live/open", {
+        "console_ip": console_ip, "name": name, "confirmed": True,
+    }, timeout=95)
+    token = result.get("session_id")
+    if (result.get("name") != name or not isinstance(token, str)
+            or not re.fullmatch(r"[0-9a-f]{32}", token)
+            or result.get("type") not in ("dualsense", "dualshock4")
+            or type(result.get("remaining_seconds")) not in (int, float)
+            or not 0 < result["remaining_seconds"] <= 20):
+        raise HostError("Bluetooth controller session was not confirmed")
+    return {"session_id": token, "name": name, "type": result["type"],
+            "remaining_seconds": result.get("remaining_seconds", 0)}
+
+
+def press_bluetooth_live(session_id: str, button: str) -> dict:
+    result = _request("/api/bt/live/press", {
+        "session_id": session_id, "button": button,
+    }, timeout=8)
+    if (result.get("sent") is not True or result.get("button") != button
+            or type(result.get("remaining_seconds")) not in (int, float)
+            or not 0 <= result["remaining_seconds"] <= 20):
+        raise HostError("Bluetooth button was not confirmed")
+    return {"sent": True, "button": button,
+            "remaining_seconds": result.get("remaining_seconds", 0)}
+
+
+def close_bluetooth_live(session_id: str) -> dict:
+    result = _request("/api/bt/live/close", {"session_id": session_id}, timeout=18)
+    if result.get("closed") is not True or result.get("adapter_restored") is not True:
+        raise HostError("Bluetooth session did not confirm adapter restoration")
+    return {"closed": True, "adapter_restored": True}
 
 
 def archive_controller(name: str) -> dict:

@@ -6,11 +6,11 @@ PS5 Connect reúne en un repositorio de desarrollo la app de Home Assistant, una
 
 | Componente | Disponible ahora | Comprobación |
 | --- | --- | --- |
-| App de Home Assistant `local_ps5_connect` | Estado DDP, perfiles de Uso a distancia, escaneo gradual y encendido Bluetooth con identidad guardada; archivo reversible de identidades | Código 0.3.3 probado con simulaciones; versión anterior instalada en HAOS; falta instalación y prueba física de 0.3.3 |
+| App de Home Assistant `local_ps5_connect` | Estado DDP, perfiles de Uso a distancia, escaneo gradual, encendido y pulsaciones Bluetooth con identidad guardada; archivo reversible de identidades | Código 0.3.4 probado con simulaciones; versión anterior instalada en HAOS; falta instalación y prueba física de 0.3.4 |
 | Integración `ps5_connect` | Conexión AVA1 a un ayudante PS5Upload ya activo, perfiles, catálogo, entidades y panel | Entrada cargada, 4 perfiles leídos, 92 títulos y 92 carátulas |
 | Panel PS5 Connect | Biblioteca y asistente con rutas de jailbreak y sin jailbreak, verificación Bluetooth, enchufes y prueba final de encendido | Sintaxis y flujo simulado comprobados; falta recorrido en HAOS con hardware real |
 | Cliente Remote Play `rp` | Registro local de perfil con PIN y código de acceso; listado de nombres sin claves; retirada y reinicio con copia privada verificada, más restauración | Compiló en la imagen 0.2.0 y pasó sus pruebas C. Falta emparejar y conectar con una consola real |
-| Mando visual | Código local de cuatro botones y vista previa del DualSense | Vista previa probada en móvil; los botones en vivo están deshabilitados |
+| Mando visual | Código local de cuatro botones y sesión Bluetooth en vivo con cola serial | Pruebas simuladas de apertura, dos pulsaciones y cierre; falta comprobar la reacción de la consola real |
 
 La app de host informa `on`, `rest` o `unknown` según DDP; `unknown` no demuestra un apagado físico. El asistente local ahora verifica una identidad Bluetooth guardada, exige confirmar que el mando físico está apagado y puede encender desde apagado con esa identidad. Luego comprueba el estado DDP y confirma la sesión de Uso a distancia; en la ruta liberada abre la aplicación elegida e inicia PS5Upload. El código reutiliza el watchdog y el límite de sesiones de `ps5ctl`. Reconoce perfiles `controller.json`/`record.bin` y perfiles anteriores del puente `profile.json`/`bt-controller.bin` que tengan un registro válido. No se ha instalado esta versión en HAOS ni se ha probado con una consola real. La captura USB de nuevas identidades sigue pendiente. La importación explícita de identidades anteriores desde `/homeassistant/ps5-bt-lab/mandos` está implementada con montaje de solo lectura y copia validada; falta probarla en HAOS. Las operaciones de retirada y reinicio conservan respaldos privados verificados y pueden restaurarse.
 
@@ -19,6 +19,8 @@ El panel local consulta cada seis horas los metadatos de la última release esta
 Tras confirmar en el asistente que la consola ya está liberada, el código local comprueba si PS5Upload escucha. Si no está activo y el loader ELF existente responde, descarga solo el ELF de la release estable oficial, verifica nombre, origen, tamaño y SHA-256 cuando se publica, lo envía a la IP privada configurada y espera a que PS5Upload escuche antes de abrir el emparejamiento AVA1. Esta ruta aún no se ha desplegado ni probado en la consola. En la ruta sin jailbreak, la app local usa el cliente `rp` incluido para leer juegos y multimedia uno a uno. El asistente muestra el avance y conserva el último catálogo completo si falla un nuevo escaneo; el escaneo se verificó con pruebas locales, pero aún no con una consola real. El código del puente original permanece intacto.
 
 En la ruta con jailbreak, el botón del perfil valida la cuenta, solicita el PIN mediante PS5Upload y registra Uso a distancia antes de avanzar a la aplicación. Si el PIN o el registro falla, se abre el formulario manual existente. El código de acceso opcional se introduce en el mando visual y se muestra con sus botones antes de continuar. La ruta sin jailbreak conserva sus campos de registro y su escaneo gradual.
+
+El mando en vivo pide confirmar que el mando físico está apagado, abre una sola sesión con la identidad verificada y envía cada pulsación con confirmación individual. Cierra tras cinco segundos sin nuevas pulsaciones o veinte segundos en total. Comparte el bloqueo y la restauración del adaptador con verificación y encendido. Esta ruta se ha probado con procesos simulados, aún no con hardware.
 
 ## Estructura
 
@@ -49,7 +51,7 @@ Las rutas de instalación, el empaquetado de imágenes y los requisitos para una
 
 ## Pendiente antes de presentarlo como reemplazo
 
-Antes de presentarlo como reemplazo faltan la instalación en HAOS, la prueba real de encendido desde apagado y tras un corte de luz, la captura USB de nuevas identidades Bluetooth, la prueba real de importación y el control libre desde el mando visual. El escaneo gradual sin jailbreak conserva el catálogo anterior cuando falla una nueva lectura; sus tarjetas pueden abrir mediante Uso a distancia solo los títulos con lectura confirmada, cotejando nombre y posición con el catálogo guardado. Esta apertura aún no se ha probado con la consola real. La ruta con jailbreak usa el catálogo de PS5Upload y la aplicación elegida. El [plan de diseño](docs/PS5_CONNECT_DESIGN.md) mantiene los pasos de la experiencia final.
+Antes de presentarlo como reemplazo faltan la instalación en HAOS, la prueba real de encendido desde apagado y tras un corte de luz, la captura USB de nuevas identidades Bluetooth, la prueba real de importación y la prueba física del mando en vivo. El escaneo gradual sin jailbreak conserva el catálogo anterior cuando falla una nueva lectura; sus tarjetas pueden abrir mediante Uso a distancia solo los títulos con lectura confirmada, cotejando nombre y posición con el catálogo guardado. Esta apertura aún no se ha probado con la consola real. La ruta con jailbreak usa el catálogo de PS5Upload y la aplicación elegida. El [plan de diseño](docs/PS5_CONNECT_DESIGN.md) mantiene los pasos de la experiencia final.
 
 ## Créditos y licencia
 

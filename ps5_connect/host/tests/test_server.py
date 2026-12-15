@@ -120,6 +120,48 @@ class ControllerArchiveTests(unittest.TestCase):
 
 
 class AppTests(unittest.TestCase):
+    def test_live_controller_routes_are_local_and_use_one_session(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        base = f"http://127.0.0.1:{httpd.server_port}"
+
+        def post(path, data):
+            request = Request(base + path, data=json.dumps(data).encode(),
+                              headers={"Content-Type": "application/json"})
+            with urlopen(request, timeout=3) as response:
+                return json.load(response)
+
+        token = "a" * 32
+        try:
+            with mock.patch.object(server, "configured_ip", return_value="192.168.1.50"), \
+                    mock.patch.object(server.BLUETOOTH_LIVE, "open", return_value={
+                        "session_id": token, "name": "ds4", "type": "dualshock4",
+                        "remaining_seconds": 20}) as opened, \
+                    mock.patch.object(server.BLUETOOTH_LIVE, "press", return_value={
+                        "sent": True, "button": "left", "remaining_seconds": 18}) as pressed, \
+                    mock.patch.object(server.BLUETOOTH_LIVE, "close", return_value={
+                        "closed": True, "adapter_restored": True}) as closed:
+                session = post("/api/bt/live/open", {"console_ip": "192.168.1.50",
+                                                    "name": "ds4", "confirmed": True})
+                self.assertEqual(session["session_id"], token)
+                self.assertTrue(post("/api/bt/live/press", {"session_id": token,
+                                                              "button": "left"})["sent"])
+                self.assertTrue(post("/api/bt/live/close", {"session_id": token})["adapter_restored"])
+                opened.assert_called_once_with("ds4")
+                pressed.assert_called_once_with(token, "left")
+                closed.assert_called_once_with(token)
+                httpd.ingress = True
+                with self.assertRaises(HTTPError) as denied:
+                    post("/api/bt/live/press", {"session_id": token, "button": "left"})
+                self.assertEqual(denied.exception.code, 403)
+                denied.exception.close()
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
     def test_controller_inventory_and_archive_are_local_only(self):
         httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         httpd.ingress = False
