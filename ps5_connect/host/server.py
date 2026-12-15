@@ -20,7 +20,7 @@ from bluetooth_live import BluetoothLive, BluetoothLiveError
 from controllers import ControllerProfilesError, archive_controller_profile, check_controller_backups, list_controller_profiles, restore_controller_profile
 from remote_play import RemotePlay, RemotePlayActionError, RemotePlayError
 
-VERSION = "0.3.5"
+VERSION = "0.3.6"
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
 RP_DATA = Path(os.environ.get("PS5_CONNECT_RP_DATA", "/data/remote_play"))
 CONTROLLER_DATA = Path(os.environ.get("PS5_CONNECT_CONTROLLER_DATA", "/data/controllers"))
@@ -221,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": False, "error": "local_only"}, 403)
             return
         route = self.path.split("?", 1)[0]
-        if route not in ("/api/rp/pair", "/api/rp/wake", "/api/rp/remove", "/api/rp/scan/start",
+        if route not in ("/api/rp/pair", "/api/rp/verify", "/api/rp/wake", "/api/rp/remove", "/api/rp/scan/start",
                          "/api/rp/open",
                          "/api/bt/verify", "/api/bt/start",
                          "/api/bt/live/open", "/api/bt/live/press", "/api/bt/live/close",
@@ -282,6 +282,12 @@ class Handler(BaseHTTPRequestHandler):
                 result = SLOW_LIBRARY.start(request.get("console_ip"),
                                             request.get("profile"),
                                             request.get("language", "eng"))
+            elif route == "/api/rp/verify":
+                if request.get("console_ip") != configured_ip():
+                    raise ValueError("The local app is configured for another console")
+                result = RemotePlay(RP_DATA, RP_BINARY).verify_session(
+                    request["console_ip"], request.get("profile"),
+                    request.get("language", "eng"))
             elif route == "/api/rp/open":
                 if request.get("console_ip") != configured_ip():
                     raise ValueError("The local app is configured for another console")

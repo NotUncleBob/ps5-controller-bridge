@@ -294,6 +294,39 @@ class AppTests(unittest.TestCase):
             httpd.server_close()
             worker.join(timeout=3)
 
+    def test_remote_play_verify_rejects_other_console_and_ingress(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        url = f"http://127.0.0.1:{httpd.server_port}/api/rp/verify"
+        def request(console_ip):
+            return Request(url, data=json.dumps({"console_ip": console_ip,
+                "profile": "user_7", "language": "spa"}).encode())
+        try:
+            with (mock.patch.object(server, "configured_ip", return_value="192.168.1.8"),
+                  mock.patch.object(server.RemotePlay, "verify_session",
+                                    return_value={"verified": True, "profile": "user_7"}) as verify):
+                with self.assertRaises(HTTPError) as mismatch:
+                    urlopen(request("192.168.1.9"), timeout=3)
+                self.assertEqual(mismatch.exception.code, 400)
+                mismatch.exception.close()
+                verify.assert_not_called()
+                with urlopen(request("192.168.1.8"), timeout=3) as response:
+                    result = json.load(response)
+                self.assertEqual(result, {"ok": True, "verified": True,
+                                          "profile": "user_7"})
+                verify.assert_called_once_with("192.168.1.8", "user_7", "spa")
+                httpd.ingress = True
+                with self.assertRaises(HTTPError) as denied:
+                    urlopen(request("192.168.1.8"), timeout=3)
+                self.assertEqual(denied.exception.code, 403)
+                denied.exception.close()
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
     def test_bluetooth_start_retries_recovery_notice_once_and_confirms_remote_play(self):
         httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         httpd.ingress = False

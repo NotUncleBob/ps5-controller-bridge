@@ -219,7 +219,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <div class="actions"><button id="save-equipment" type="button" class="primary" disabled>Guardar equipamiento</button></div><p id="equipment-notice" role="status"></p></section>
 <div class="setup-grid">
 <div id="profile-card" class="setup-card"><label for="setup-user">Perfil de la consola</label><select id="setup-user" aria-describedby="setup-user-help"><option value="">Elige un perfil</option></select><small id="setup-user-help">Selecciona un perfil. Se comprobará su activación y se registrará Uso a distancia antes de continuar.</small><details><summary>Si este perfil tiene código de acceso</summary><div class="actions"><button id="rp-code-profile" type="button">Introducir código con el mando</button></div><div id="rp-code-display-profile" class="code-preview" aria-live="polite"></div></details><div class="actions"><button id="prepare-user" type="button" class="primary" disabled>Continuar con este perfil</button></div><small id="prepare-user-status" role="status"></small></div>
-<div id="remote-play-card" class="setup-card"><h3>Uso a distancia</h3><small id="rp-help">Selecciona y verifica primero el perfil de la consola. Después registra Uso a distancia con un PIN de ocho dígitos.</small><div id="rp-manual-fields" hidden><label for="rp-profile">Nombre local del perfil</label><input id="rp-profile" type="text" maxlength="32" autocomplete="off"><label for="rp-account">ID de cuenta (base64)</label><input id="rp-account" type="text" autocomplete="off" spellcheck="false"></div><label for="rp-pin">PIN de Uso a distancia (ocho dígitos)</label><input id="rp-pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off"><div class="actions"><button id="rp-generate-pin" type="button">Generar PIN en la consola</button><button id="rp-code" type="button">Código de acceso del perfil</button></div><div id="rp-code-display" class="code-preview" aria-live="polite"></div><div class="actions"><button id="pair-remote-play" type="button" class="primary" disabled>Emparejar Uso a distancia</button><button id="continue-remote-play" type="button" class="primary" hidden>Continuar</button></div><div id="rp-existing-wrap" hidden><label for="rp-existing">Perfiles locales ya emparejados</label><select id="rp-existing"></select><div class="actions"><button id="remove-remote-play" type="button" class="danger">Quitar perfil elegido</button></div></div><small id="rp-status" role="status"></small></div>
+<div id="remote-play-card" class="setup-card"><h3>Uso a distancia</h3><small id="rp-help">Selecciona y verifica primero el perfil de la consola. Después registra Uso a distancia con un PIN de ocho dígitos.</small><div id="rp-manual-fields" hidden><label for="rp-profile">Nombre local del perfil</label><input id="rp-profile" type="text" maxlength="32" autocomplete="off"><label for="rp-account">ID de cuenta (base64)</label><input id="rp-account" type="text" autocomplete="off" spellcheck="false"></div><label for="rp-pin">PIN de Uso a distancia (ocho dígitos)</label><input id="rp-pin" type="text" inputmode="numeric" maxlength="8" autocomplete="off"><div class="actions"><button id="rp-generate-pin" type="button">Generar PIN en la consola</button><button id="rp-code" type="button">Código de acceso del perfil</button></div><div id="rp-code-display" class="code-preview" aria-live="polite"></div><div class="actions"><button id="pair-remote-play" type="button" class="primary" disabled>Emparejar Uso a distancia</button><button id="continue-remote-play" type="button" class="primary" hidden>Verificar y continuar</button></div><div id="rp-existing-wrap" hidden><label for="rp-existing">Perfiles locales ya emparejados</label><select id="rp-existing"></select><div class="actions"><button id="remove-remote-play" type="button" class="danger">Quitar perfil elegido</button></div></div><small id="rp-status" role="status"></small></div>
 <div id="application-card" class="setup-card"><label for="setup-title">Aplicación de liberación</label><select id="setup-title" aria-describedby="setup-title-help"><option value="">Elige una aplicación</option></select><small id="setup-title-help">Selecciona la aplicación que usarás para liberar la consola. El catálogo se lee desde PS5Upload.</small><div class="actions"><button id="save-title" type="button" class="primary" disabled>Continuar con esta aplicación</button></div><small id="save-title-status" role="status"></small></div>
 <div id="library-card" class="setup-card"><h3>Biblioteca</h3><p>Se revisará cada título mediante Uso a distancia. Este proceso puede tardar varios minutos.</p><p id="library-scan-progress" role="status">Preparando el escaneo…</p><div class="actions"><button id="retry-library-scan" type="button">Reintentar escaneo</button></div></div>
 <div id="controller-card" class="setup-card"><h3>Mando Bluetooth</h3><p>Elige la identidad guardada del mando que encenderá la consola. El mando físico debe estar apagado durante la verificación.</p><label for="setup-controller">Identidad del mando</label><select id="setup-controller"><option value="">Elige una identidad</option></select><div class="actions"><button id="open-verify-controller" type="button" class="primary" disabled>Verificar mando Bluetooth</button></div><small id="setup-controller-status" role="status"></small><div id="lab-import" hidden><label for="lab-controller">Identidad anterior en Home Assistant</label><select id="lab-controller"><option value="">Elige una identidad para importar</option></select><small>Se copiará y verificará. El original permanecerá en su ubicación.</small><div class="actions"><button id="import-lab-controller" type="button" disabled>Importar identidad anterior</button></div><small id="lab-import-status" role="status"></small></div></div>
@@ -271,13 +271,16 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#finish-ava-pairing").onclick = () => this.finishAvaPairing();
     this.q("#prepare-user").onclick = () => this.prepareSetupUser();
     this.q("#rp-code-profile").onclick = () => this.showSetupPasscode();
-    this.q("#rp-profile").oninput = () => this.validateRemotePlay();
+    this.q("#rp-profile").oninput = () => {
+      this.remotePlaySessionVerified=false;
+      this.validateRemotePlay();this.renderSetupSteps();
+    };
     this.q("#rp-account").oninput = () => this.validateRemotePlay();
     this.q("#rp-pin").oninput = () => this.validateRemotePlay();
     this.q("#rp-generate-pin").onclick = () => this.generateSetupPin();
     this.q("#rp-code").onclick = () => this.showSetupPasscode();
     this.q("#pair-remote-play").onclick = () => this.pairRemotePlay();
-    this.q("#continue-remote-play").onclick = () => this.showSetupStep(this.equipmentStored?.has_jailbreak?"application":"library");
+    this.q("#continue-remote-play").onclick = () => this.continueRemotePlay();
     this.q("#remove-remote-play").onclick = () => this.confirmRemoveRemotePlay();
     this.q("#cancel-remove-rp").onclick = () => this.q("#remove-rp-dialog").close();
     this.q("#confirm-remove-rp").onclick = () => this.removeRemotePlay();
@@ -311,6 +314,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
           title_id:this.q("#setup-title").value||null,
           switch_entity_id:this.q("#setup-switch").value};
         if(id==="setup-user"){
+          this.remotePlaySessionVerified=false;
           this.q("#prepare-user-status").textContent="";
           this.q("#rp-pin").value="";
           this.rpPasscode="";
@@ -319,6 +323,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         if(id==="setup-switch")this.q("#save-switch-status").textContent="";
         this.q("#setup-notice").textContent="";
         this.validateSetup();
+        this.renderSetupSteps();
       };
     }
     for (const key of ["all","recent"]) this.q("#"+key).onclick = () => {
@@ -350,16 +355,20 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     return steps;
   }
   remotePlayComplete(){
-    return this.remotePlayReady===true&&
-      (this.equipmentStored?.has_jailbreak!==true||
-        this.remotePlayProfile==="user_"+this.setupStored?.uid);
+    return this.remotePlayReady===true&&this.remotePlaySessionVerified===true&&
+      (this.equipmentStored?.has_jailbreak===true?
+        this.remotePlayProfile==="user_"+this.setupStored?.uid:
+        this.equipmentStored?.has_jailbreak===false&&
+        this.q("#rp-profile").value.trim()===this.remotePlayProfile);
   }
   profileComplete(){
-    return (this.setupUsers||[]).some(user=>user.uid===this.setupStored?.uid&&
+    return this.setupChoice?.uid===this.setupStored?.uid&&
+      (this.setupUsers||[]).some(user=>user.uid===this.setupStored?.uid&&
       Number.isInteger(user.slot)&&user.activated===true&&!!user.account_id_b64);
   }
   applicationComplete(){
-    return this.setupCatalogComplete===true&&this.titleNameSaved===true&&
+    return this.setupChoice?.title_id===this.setupStored?.title_id&&
+      this.setupCatalogComplete===true&&this.titleNameSaved===true&&
       (this.setupTitles||[]).some(title=>title.title_id===this.setupStored?.title_id);
   }
   controllerComplete(){
@@ -372,7 +381,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   }
   switchComplete(){
     const saved=this.setupStored;
-    return saved?.switch_configured===true&&(!saved.switch_entity_id||
+    return saved?.switch_configured===true&&
+      (this.setupChoice?.switch_entity_id||"")===(saved.switch_entity_id||"")&&
+      (!saved.switch_entity_id||
       ["on","off"].includes(this.ha?.states[saved.switch_entity_id]?.state));
   }
   suggestedSetupStep(){
@@ -440,6 +451,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(button.disabled)return;
     const has_jailbreak=this.q("#equipment-jailbreak").value==="yes";
     const controller_type=this.q("#equipment-controller").value;
+    const previousRoute=this.equipmentStored?.has_jailbreak;
     const previousControllerType=this.equipmentStored?.controller_type;
     this.equipmentSaving=true;button.classList.add("loading");this.validateEquipment();
     this.q("#equipment-notice").textContent="Guardando equipamiento…";
@@ -450,6 +462,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       if(saved?.has_jailbreak!==has_jailbreak||saved?.controller_type!==controller_type)
         throw new Error("La elección guardada no coincide");
       this.equipmentStored={has_jailbreak,controller_type};
+      if(has_jailbreak!==previousRoute)this.remotePlaySessionVerified=false;
       if(controller_type!==previousControllerType){this.controllerName="";this.controllerVerified=false;
         this.bluetoothStartAvailable=false;}
       this.libraryScanComplete=false;this.libraryScanAttempted=false;
@@ -692,8 +705,13 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       if(this.setupChoice?.uid!==uid)return;
       const target="user_"+uid;
       if(this.remotePlayReady&&this.remotePlayProfile===target){
-        status.textContent="Perfil y Uso a distancia verificados.";
-        this.showSetupStep("application");
+        if(await this.verifyExistingRemotePlay(target,status)){
+          status.textContent="Perfil y Uso a distancia verificados.";
+          this.showSetupStep(this.suggestedSetupStep());
+        }else{
+          this.q("#rp-status").textContent=status.textContent;
+          this.showSetupStep("rp");
+        }
         return;
       }
       if((this.remotePlayProfiles||[]).includes(target)){
@@ -729,12 +747,16 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     try{validAccount=/^[A-Za-z0-9+/]{11}=$/.test(account)&&atob(account).length===8;}catch{}
     const manual=route===false&&/^[A-Za-z0-9._-]{1,32}$/.test(profile)&&validAccount;
     const target=route===true?"user_"+uid:profile;
-    const current=this.remotePlayReady===true&&this.remotePlayProfile===target;
+    const current=this.remotePlayReady===true&&this.remotePlayProfile===target&&
+      (route!==true||verified);
     this.q("#pair-remote-play").hidden=current;
     this.q("#continue-remote-play").hidden=!current;
+    this.q("#continue-remote-play").disabled=!current||!!this.rpChecking||
+      !this.ha?.user?.is_admin;
     this.q("#pair-remote-play").disabled=!this.ha?.user?.is_admin||
       this.remotePlayAvailable!==true||(!verified&&!manual)||
-      !/^[0-9]{8}$/.test(this.q("#rp-pin").value.trim())||current||!!this.rpPairing;
+      !/^[0-9]{8}$/.test(this.q("#rp-pin").value.trim())||current||
+      !!this.rpPairing||!!this.rpChecking;
     this.q("#pair-remote-play").classList.toggle("loading",!!this.rpPairing);
     this.q("#rp-existing-wrap").hidden=!(this.remotePlayProfiles||[]).length;
     this.q("#rp-generate-pin").disabled=route!==true||!verified||!this.online||
@@ -744,7 +766,41 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       "Introduce un nombre local, el ID de cuenta en base64 y el PIN que muestra la consola. Todos los campos son visibles.":
       route===true?"Elige y verifica un perfil; el ID de cuenta se obtiene de PS5Upload. Introduce el PIN de ocho dígitos.":
       "Guarda el equipamiento para configurar Uso a distancia.";
-    if(current)this.q("#rp-status").textContent="Uso a distancia emparejado con "+target+".";
+    if(current&&!this.q("#rp-status").textContent)
+      this.q("#rp-status").textContent="Emparejamiento local guardado. Comprueba la sesión para continuar.";
+  }
+  async verifyExistingRemotePlay(profile,status){
+    if(!this.ha?.user?.is_admin||!profile||this.rpChecking)return false;
+    this.rpChecking=true;this.validateRemotePlay();
+    status.textContent="Comprobando la sesión de Uso a distancia sin pulsar botones…";
+    const languages={es:"spa",en:"eng",de:"deu",fr:"fra",it:"ita",nl:"nld"};
+    const language=languages[(this.ha?.language||"en").split("-")[0]]||"eng";
+    try{
+      const answer=await this.ha.callService("ps5_connect","verify_remote_play",
+        {entry_id:this.cfg.entry,profile,language},undefined,true,true);
+      const result=this.serviceResult(answer);
+      if(result?.verified!==true||result.profile!==profile||
+        this.remotePlayProfile!==profile||
+        (this.equipmentStored?.has_jailbreak===false&&
+          this.q("#rp-profile").value.trim()!==profile))
+        throw new Error("La sesión no quedó verificada");
+      this.remotePlaySessionVerified=true;
+      status.textContent="Sesión de Uso a distancia verificada.";
+      this.renderSetupSteps();this.renderSetupDiagnostics();
+      return true;
+    }catch{
+      this.remotePlaySessionVerified=false;
+      status.textContent="El emparejamiento está guardado, pero la sesión no conectó. Revisa la consola o quita este emparejamiento y vuelve a registrarlo.";
+      this.renderSetupSteps();this.renderSetupDiagnostics();
+      return false;
+    }finally{this.rpChecking=false;this.validateRemotePlay();}
+  }
+  async continueRemotePlay(){
+    const profile=this.remotePlayProfile;
+    if(!profile||this.q("#continue-remote-play").disabled)return;
+    const status=this.q("#rp-status");
+    if(await this.verifyExistingRemotePlay(profile,status))
+      this.showSetupStep(this.suggestedSetupStep());
   }
   renderRemotePlayProfiles(){
     const select=this.q("#rp-existing"),previous=select.value;
@@ -851,7 +907,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.remotePlayProfiles=[...new Set([...(this.remotePlayProfiles||[]),result.profile])];
       this.renderRemotePlayProfiles();
       status.textContent="Uso a distancia emparejado con "+result.profile+".";
-      this.showSetupStep(manual?"library":"application");
+      if(!await this.verifyExistingRemotePlay(result.profile,status))return false;
+      this.showSetupStep(this.suggestedSetupStep());
       return true;
     }catch{
       status.textContent="No se pudo verificar Uso a distancia. Revisa el PIN, el código de acceso y la app local.";
@@ -1015,7 +1072,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       if(result?.removed!==true||result.profile!==profile||typeof result.backup_id!=="string")
         throw new Error("El borrado no quedó verificado");
       this.remotePlayProfiles=this.remotePlayProfiles.filter(name=>name!==profile);
-      if(this.remotePlayProfile===profile){this.remotePlayReady=false;this.remotePlayProfile="";}
+      if(this.remotePlayProfile===profile){this.remotePlayReady=false;this.remotePlayProfile="";
+        this.remotePlaySessionVerified=false;}
       this.renderRemotePlayProfiles();
       this.q("#remove-rp-dialog").close();
       this.q("#rp-status").textContent="Emparejamiento quitado. Copia privada: "+result.backup_id+
@@ -1041,7 +1099,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#diag-profiles").textContent=noJailbreak?"No aplica":
       this.setupLoaded?String(this.setupUsers?.length||0):"Pendiente";
     this.q("#diag-remote-play").textContent=this.remotePlayAvailable!==true?"App local no disponible":
-      this.remotePlayReady?"Emparejado · "+this.remotePlayProfile:"Sin emparejar";
+      this.remotePlayReady?(this.remotePlaySessionVerified?"Sesión verificada · ":
+        "Emparejamiento guardado · sesión pendiente · ")+this.remotePlayProfile:"Sin emparejar";
     this.q("#diag-catalog").textContent=noJailbreak?
       this.libraryScanComplete?"Escaneo completo":this.libraryScanState==="running"?
         "Escaneando":this.libraryScanState==="error"?"Escaneo fallido":"Pendiente":
@@ -1088,6 +1147,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.powerAvailable=selection?.power_available===true;
       this.remotePlayReady=selection?.remote_play_ready===true;
       this.remotePlayProfile=selection?.remote_play_profile||"";
+      this.remotePlaySessionVerified=this.remotePlayReady&&
+        selection?.remote_play_verified===true;
       this.remotePlayProfiles=Array.isArray(selection?.remote_play_profiles)?
         selection.remote_play_profiles.filter(name=>typeof name==="string"):[];
       this.controllerProfilesAvailable=selection?.controller_profiles_available===true;
@@ -1166,6 +1227,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.q("#setup-notice").textContent="";
     }catch{
       this.hostConnection="unavailable";
+      this.remotePlaySessionVerified=false;
       this.setupLoaded=false;this.setupCatalogComplete=false;
       this.q("#setup-notice").textContent="No se pudo cargar la configuración. Comprueba la conexión y pulsa Actualizar datos.";
     }finally{
@@ -1302,6 +1364,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.equipmentStored={};this.setupStored={};this.setupChoice={};
       this.setupUsers=[];this.setupTitles=[];this.setupLoaded=false;
       this.remotePlayProfiles=[];this.remotePlayProfile="";this.remotePlayReady=false;
+      this.remotePlaySessionVerified=false;
       this.renderRemotePlayProfiles();
       this.controllerProfiles=[];this.renderControllerProfiles();
       this.jailbreakReady=false;
@@ -1348,6 +1411,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.equipmentStored={};this.setupStored={};this.setupChoice={};
       this.setupUsers=[];this.setupTitles=[];this.setupLoaded=false;
       this.remotePlayProfiles=[];this.remotePlayProfile="";this.remotePlayReady=false;
+      this.remotePlaySessionVerified=false;
       this.jailbreakReady=undefined;
       this.setupStep="equipment";
       await this.loadSetup(true);

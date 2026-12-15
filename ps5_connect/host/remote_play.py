@@ -78,6 +78,12 @@ class RemotePlay:
     def confirm_home(self, console_ip: str, profile: str, language: str = "eng") -> dict:
         return self._control(console_ip, profile, "gohome", None, language)
 
+    def verify_session(self, console_ip: str, profile: str, language: str = "eng") -> dict:
+        """Authenticate a saved pairing without pressing a console button."""
+        if self._control(console_ip, profile, "200ms", None, language).get("confirmed") is not True:
+            raise RemotePlayError("Remote Play session was not confirmed")
+        return {"verified": True, "profile": profile}
+
     def open_title(self, console_ip: str, profile: str, title: str,
                    language: str = "eng", *, category: str = "game",
                    index: int | None = None) -> dict:

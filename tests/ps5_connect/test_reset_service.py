@@ -45,6 +45,8 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
             "PairingError": type("PairingError", (Exception,), {}),
             "LOGGER": Mock(),
             "require_host_console": Mock(return_value={"console_ip": "192.168.1.50"}),
+            "remote_play_profiles": Mock(return_value=["user_7"]),
+            "verify_remote_play": Mock(return_value={"verified": True, "profile": "user_7"}),
             "setup_status": Mock(return_value={"has_jailbreak": True}),
             "save_verified_backup": AsyncMock(return_value="setup-backup"),
             "controller_profiles": Mock(return_value=[{"name": "ds4"}]),
@@ -147,6 +149,50 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "identity changed"):
             await self.handle(request)
         self.assertEqual(self.ns["close_bluetooth_live"].call_count, 2)
+
+    async def test_remote_play_verifies_only_a_saved_profile_on_this_console(self):
+        self.entry.options["setup_rp_profile"] = "user_7"
+        request = SimpleNamespace(service="verify_remote_play", data={
+            "entry_id": "entry", "profile": "user_7", "language": "spa"})
+        result = await self.handle(request)
+        self.assertTrue(result["verified"])
+        self.ns["require_host_console"].assert_called_once_with("192.168.1.50")
+        self.ns["verify_remote_play"].assert_called_once_with(
+            "192.168.1.50", "user_7", "spa")
+        self.hass.config_entries.async_update_entry.assert_called_once_with(
+            self.entry, options={**self.entry.options,
+                                 "setup_rp_verified_profile": "user_7"})
+        self.ns["verify_remote_play"].reset_mock()
+        request.data["profile"] = "other"
+        with self.assertRaisesRegex(ValueError, "saved Remote Play profile"):
+            await self.handle(request)
+        self.ns["verify_remote_play"].assert_not_called()
+
+    async def test_failed_remote_play_session_clears_saved_verification(self):
+        self.entry.options.update(setup_rp_profile="user_7",
+                                  setup_rp_verified_profile="user_7")
+        self.ns["verify_remote_play"].side_effect = self.ns["HostError"](
+            "Remote Play connection refused")
+        request = SimpleNamespace(service="verify_remote_play", data={
+            "entry_id": "entry", "profile": "user_7"})
+        with self.assertRaisesRegex(ValueError, "connection refused"):
+            await self.handle(request)
+        saved = self.hass.config_entries.async_update_entry.call_args.kwargs["options"]
+        self.assertNotIn("setup_rp_verified_profile", saved)
+        self.assertEqual(saved["setup_rp_profile"], "user_7")
+
+    async def test_setup_status_recalls_verified_session_for_saved_profile(self):
+        self.entry.options.update(setup_rp_profile="user_7",
+                                  setup_rp_verified_profile="user_7")
+        self.ns["require_host_console"].return_value = {
+            "console_ip": "192.168.1.50",
+            "console_state": "on", "capabilities": {"remote_play": True}}
+        request = SimpleNamespace(service="setup_status", data={"entry_id": "entry"})
+        result = await self.handle(request)
+        self.assertTrue(result["remote_play_verified"])
+        self.ns["remote_play_profiles"].return_value = []
+        result = await self.handle(request)
+        self.assertFalse(result["remote_play_verified"])
 
     async def test_ps5upload_start_requires_saved_route_and_confirmation(self):
         self.entry.runtime_data.bootstrap_lock = asyncio.Lock()

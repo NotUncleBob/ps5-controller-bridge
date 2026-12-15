@@ -17,6 +17,16 @@ ACCOUNT = "AQIDBAUGBwg="
 
 
 class RemotePlayTests(unittest.TestCase):
+    def test_verify_saved_session_sends_no_button(self):
+        client = remote_play.RemotePlay(Path("/nonexistent/ps5-connect-test"))
+        with mock.patch.object(client, "_control", return_value={"confirmed": True}) as control:
+            result = client.verify_session("192.168.1.8", "user_7", "spa")
+        self.assertEqual(result, {"verified": True, "profile": "user_7"})
+        control.assert_called_once_with("192.168.1.8", "user_7", "200ms", None, "spa")
+        with mock.patch.object(client, "_control", return_value={"confirmed": False}):
+            with self.assertRaisesRegex(remote_play.RemotePlayError, "not confirmed"):
+                client.verify_session("192.168.1.8", "user_7")
+
     def test_wake_packet_uses_decimal_credential_and_one_target(self):
         with mock.patch.object(ddp.socket, "socket") as socket:
             ddp.wake("192.168.1.8", 0x1234)

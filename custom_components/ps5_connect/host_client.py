@@ -46,6 +46,7 @@ def _request(path: str, payload: dict | None = None, *, timeout: int = 8) -> dic
                        else "Remote Play removal was refused; check the profile" if path == "/api/rp/remove"
                        else "Remote Play reset or restore was refused" if path in ("/api/rp/reset", "/api/rp/restore")
                        else "Remote Play wake was refused; check rest mode and the paired profile" if path == "/api/rp/wake"
+                       else "Remote Play session could not be verified; check the saved profile" if path == "/api/rp/verify"
                        else "Remote Play pairing was refused; check the profile and PIN")
             raise HostError(message) from exc
         raise HostError("PS5 Connect host app returned an error") from exc
@@ -256,6 +257,15 @@ def pair_remote_play(console_ip: str, profile: str, account_id_b64: str,
     if result.get("paired") is not True or result.get("profile") != profile:
         raise HostError("Remote Play pairing was not verified")
     return {"paired": True, "profile": profile}
+
+
+def verify_remote_play(console_ip: str, profile: str, language: str = "eng") -> dict:
+    result = _request("/api/rp/verify", {
+        "console_ip": console_ip, "profile": profile, "language": language,
+    }, timeout=120)
+    if result.get("verified") is not True or result.get("profile") != profile:
+        raise HostError("Remote Play session was not verified")
+    return {"verified": True, "profile": profile}
 
 
 def wake_from_rest(console_ip: str, profile: str) -> dict:
