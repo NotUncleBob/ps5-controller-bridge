@@ -17,7 +17,8 @@ from .ava_client import ACTIONS, AvaClient
 from .catalog import retain_titles
 from .covers import fetch_icon, missing_icons, save_icon
 from .dashboard import register_assets, schedule_panel
-from .profiles import activate_user, generate_pin, users_with_avatars, validate_pin_status
+from .profiles import activate_user, generate_pin, profile_users, users_with_avatars, validate_pin_status
+from .setup import setup_status, validate_setup, verified_catalog_titles
 
 DOMAIN = "ps5_connect"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -97,12 +98,36 @@ async def async_setup(hass, config):
                    call.data.get("entry_id", entry.entry_id) == entry.entry_id]
         if len(entries) != 1:
             raise HomeAssistantError("Select one loaded PS5 Connect entry with entry_id")
-        coordinator = entries[0].runtime_data
+        entry = entries[0]
+        coordinator = entry.runtime_data
         engine = coordinator.engine
         name = call.service
         try:
             if name == "users":
                 return await users_with_avatars(engine)
+            if name == "setup_status":
+                return setup_status(entry.options)
+            if name == "save_setup":
+                profiles = profile_users(await engine.profile_info())
+                catalog = await coordinator.refresh_library(force=True)
+                try:
+                    titles = verified_catalog_titles(catalog)
+                    selected = validate_setup(
+                        call.data["uid"], call.data["title_id"],
+                        call.data.get("switch_entity_id", ""), profiles, titles,
+                        lambda entity_id: hass.states.get(entity_id) is not None,
+                    )
+                except ValueError as exc:
+                    raise HomeAssistantError(str(exc)) from exc
+                hass.config_entries.async_update_entry(
+                    entry, options={
+                        **entry.options,
+                        "setup_uid": selected["uid"],
+                        "setup_title_id": selected["title_id"],
+                        "setup_switch_entity_id": selected["switch_entity_id"],
+                    },
+                )
+                return selected
             if name == "activate_account":
                 return await activate_user(engine, call.data["uid"])
             if name == "generate_pin":
@@ -134,11 +159,11 @@ async def async_setup(hass, config):
             raise HomeAssistantError(str(exc)) from exc
 
     names = ("check_direct", "list_games", "running_games", "operations",
-             "users", "activate_account", "generate_pin", "pin_status",
+             "users", "setup_status", "save_setup", "activate_account", "generate_pin", "pin_status",
              "launch", "stop", "suspend", "resume", "power")
-    reads = {"check_direct", "list_games", "running_games", "operations",
-             "users", "activate_account", "generate_pin", "pin_status"}
-    admin = {"users", "activate_account", "generate_pin", "pin_status", "power"}
+    required_response = {"check_direct", "list_games", "running_games", "operations",
+             "users", "setup_status", "save_setup", "activate_account", "generate_pin", "pin_status"}
+    admin = {"users", "setup_status", "save_setup", "activate_account", "generate_pin", "pin_status", "power"}
     for name in names:
         fields = {vol.Optional("entry_id"): str}
         if name == "operations":
@@ -149,9 +174,14 @@ async def async_setup(hass, config):
         elif name == "activate_account":
             fields[vol.Required("uid")] = vol.All(
                 int, vol.Range(min=1, max=2**32 - 1))
+        elif name == "save_setup":
+            fields[vol.Required("uid")] = vol.All(
+                int, vol.Range(min=1, max=2**32 - 1))
+            fields[vol.Required("title_id")] = vol.All(str, vol.Length(min=1))
+            fields[vol.Optional("switch_entity_id", default="")] = str
         elif name in ("launch", "stop", "suspend", "resume"):
             fields[vol.Required("title_id")] = vol.All(str, vol.Length(min=1))
-        supports = SupportsResponse.ONLY if name in reads else SupportsResponse.OPTIONAL
+        supports = SupportsResponse.ONLY if name in required_response else SupportsResponse.OPTIONAL
         if name in admin:
             async_register_admin_service(
                 hass, DOMAIN, name, handle, schema=vol.Schema(fields),

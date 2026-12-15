@@ -106,13 +106,13 @@ header,.row,nav,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap
 header,.row{justify-content:space-between}h1,h2,h3,p{margin:0}
 h1{font-size:29px;letter-spacing:-1px}h1 span{color:#77baff}h2{font-size:21px;letter-spacing:-.45px}
 h3{font-size:17px;line-height:1.25}small,.muted{color:#aabbd6}small{font-size:13px}
-button,input{font:inherit;color:inherit;border-radius:12px;background:#1c2b45;border:1px solid #344662;padding:10px 16px}
+button,input,select{font:inherit;color:inherit;border-radius:12px;background:#1c2b45;border:1px solid #344662;padding:10px 16px}
 button{cursor:pointer;font-weight:600;font-size:14px}button:hover{background:#31466a}button:disabled{opacity:.45;cursor:default}
 button.loading:disabled{opacity:1;cursor:wait}
 button.loading{position:relative;overflow:hidden;padding-bottom:13px}
 button.loading::after{content:"";position:absolute;bottom:0;left:0;width:38%;height:4px;background:#357bd1;animation:update-progress 1.15s ease-in-out infinite alternate}
 @keyframes update-progress{from{transform:translateX(-100%)}to{transform:translateX(270%)}}
-button:focus-visible,input:focus-visible{outline:3px solid #81caff;outline-offset:3px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #81caff;outline-offset:3px}
 .primary,button.selected{background:#a2d4ff;color:#071633;border-color:transparent}
 #status{font-size:13px;color:#75e7c6;background:none;border:0;padding:4px 0;border-radius:0}
 #status:not(:disabled){text-decoration:underline;text-underline-offset:3px}
@@ -134,6 +134,20 @@ dialog h2{font-size:25px;margin:16px 0 10px}dialog p{color:#c7d6ee;margin:10px 0
 dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text-transform:uppercase;letter-spacing:2px;font-size:12px;font-weight:700}
 
 #notice{color:#ffda9e;margin-top:10px}#notice:empty{display:none}
+[hidden]{display:none!important}
+#main-tabs{display:flex;gap:8px;margin:22px 0 4px}
+#main-tabs button{min-height:42px}
+#setup-view{margin-top:26px}
+#setup-view>p{margin-top:10px;max-width:760px}
+.setup-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;margin-top:20px}
+.setup-card{padding:18px;border:1px solid #344f75;border-radius:18px;background:#111f37}
+.setup-card label{display:block;font-weight:700}
+.setup-card select{display:block;width:100%;margin:10px 0;background:#101c31}
+.setup-card small{display:block;line-height:1.45}
+.setup-actions{justify-content:flex-end;margin-top:18px}
+#setup-validation{margin-top:10px;color:#aabbd6}
+#setup-notice{margin-top:8px;color:#ffda9e}
+@media(max-width:640px){#main-tabs button{flex:1}#setup-view .row{align-items:flex-start}.setup-actions button{width:100%;min-height:46px}}
 @media(max-width:640px){main{padding:18px 14px 42px}h1{font-size:24px}header{gap:8px}header button{padding:8px}article{gap:12px;padding:12px}article img,article .fallback{width:82px}.actions{gap:5px}.actions button{padding:8px;font-size:12px}#games{grid-template-columns:repeat(3,1fr);gap:16px 9px}.tile{font-size:13px}nav input{flex-basis:100%;order:3}nav button{padding:8px 12px}}
 #users{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;margin-top:14px}
 .user{display:flex;gap:14px;align-items:flex-start;padding:16px;border:1px solid #344f75;border-radius:18px;background:#111f37}
@@ -151,6 +165,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 </style>
 <main>
 <header><h1>PS5<span> Connect</span></h1><div class="row"><button id="status" type="button"></button></div></header>
+<div id="main-tabs" role="tablist" aria-label="Secciones de PS5 Connect"><button id="tab-panel" type="button" role="tab" aria-selected="true" class="selected">Panel</button><button id="tab-setup" type="button" role="tab" aria-selected="false">Configuración</button></div>
+<div id="panel-view" role="tabpanel" aria-labelledby="tab-panel">
 <div id="power" class="actions"></div>
 <div id="notice" role="status"></div>
 <section id="accounts" class="section" hidden><div class="row"><h2>Usuarios</h2><button id="refresh-users" type="button">Actualizar</button></div><div id="users"></div>
@@ -161,7 +177,19 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <section class="section"><h2>En ejecución</h2><div class="live"></div></section>
 <section class="section"><div class="row"><h2>Biblioteca</h2><small id="count"></small></div>
 <nav><button id="all" class="selected">Todos</button><button id="recent">Recientes</button><input type="search" placeholder="Buscar por nombre o ID" aria-label="Buscar juegos"></nav>
-<div id="games"></div></section></main><dialog aria-label="PS5 Connect"></dialog><dialog id="pad-dialog" aria-label="Mando PS5 Connect"></dialog>`;
+<div id="games"></div></section></div>
+<section id="setup-view" role="tabpanel" aria-labelledby="tab-setup" hidden>
+<div class="row"><h2>Configuración</h2><button id="refresh-setup" type="button">Actualizar datos</button></div>
+<p class="muted">Selecciona un perfil, una aplicación instalada y, si corresponde, el enchufe que alimenta la consola. Estas elecciones se guardan en Home Assistant.</p>
+<div class="setup-grid">
+<div class="setup-card"><label for="setup-user">Perfil de la consola</label><select id="setup-user" aria-describedby="setup-user-help"><option value="">Elige un perfil</option></select><small id="setup-user-help">Solo se pueden elegir perfiles con una cuenta activa y un ID disponible. Puedes activar una cuenta desde Panel → Usuarios.</small></div>
+<div class="setup-card"><label for="setup-title">Aplicación instalada</label><select id="setup-title" aria-describedby="setup-title-help"><option value="">Elige una aplicación</option></select><small id="setup-title-help">El catálogo se lee desde la consola; no hace falta escanear títulos manualmente.</small></div>
+<div class="setup-card"><label for="setup-switch">Enchufe de alimentación</label><select id="setup-switch" aria-describedby="setup-switch-help"><option value="">Sin enchufe</option></select><small id="setup-switch-help">Los interruptores de Home Assistant se cargan al abrir esta pantalla.</small><small id="setup-switch-count"></small></div>
+</div>
+<div class="actions setup-actions"><button id="save-setup" type="button" class="primary" disabled>Guardar elecciones</button></div>
+<p id="setup-validation" aria-live="polite"></p><p id="setup-notice" role="status"></p>
+<p class="muted">Estas preferencias aún no ejecutan el encendido de la consola.</p>
+</section></main><dialog aria-label="PS5 Connect"></dialog><dialog id="pad-dialog" aria-label="Mando PS5 Connect"></dialog>`;
     this.q = s => root.querySelector(s);
     this.q("input").oninput = () => this.grid();
     this.q("#refresh-users").onclick = () => this.loadUsers(true);
@@ -169,12 +197,145 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#show-code").onclick = () => this.showPad("code");
     this.q("#show-controller").onclick = () => this.showPad("live");
     this.q("#pad-dialog").addEventListener("close", event => event.target.replaceChildren());
+    this.q("#tab-panel").onclick = () => this.showView("panel");
+    this.q("#tab-setup").onclick = () => this.showView("setup");
+    this.q("#refresh-setup").onclick = () => this.loadSetup(true);
+    this.q("#save-setup").onclick = () => this.saveSetup();
+    for(const id of ["setup-user","setup-title","setup-switch"]){
+      this.q("#"+id).onchange = () => {
+        const uid=this.q("#setup-user").value;
+        this.setupChoice={uid:uid?Number(uid):null,
+          title_id:this.q("#setup-title").value||null,
+          switch_entity_id:this.q("#setup-switch").value};
+        this.q("#setup-notice").textContent="";
+        this.validateSetup();
+      };
+    }
     for (const key of ["all","recent"]) this.q("#"+key).onclick = () => {
       this.recent = key === "recent";
       this.q("#all").classList.toggle("selected",!this.recent);
       this.q("#recent").classList.toggle("selected",this.recent);
       this.grid();
     };
+  }
+  showView(view){
+    if(view==="setup"&&!this.ha?.user?.is_admin)return;
+    this.setupActive=view==="setup";
+    this.q("#panel-view").hidden=this.setupActive;
+    this.q("#setup-view").hidden=!this.setupActive;
+    for(const name of ["panel","setup"]){
+      const button=this.q("#tab-"+name),selected=name===view;
+      button.classList.toggle("selected",selected);
+      button.setAttribute("aria-selected",String(selected));
+    }
+    if(this.setupActive){
+      this.renderSetupSwitches();
+      if(!this.setupLoaded&&!this.setupLoading)void this.loadSetup();
+    }
+  }
+  setupOption(value,label,disabled=false){
+    const option=this.node("option",label);option.value=String(value);option.disabled=disabled;
+    return option;
+  }
+  renderSetupSwitches(force=false){
+    const rows=Object.values(this.ha?.states||{}).filter(item=>item.entity_id?.startsWith("switch."))
+      .sort((a,b)=>(a.attributes?.friendly_name||a.entity_id).localeCompare(
+        b.attributes?.friendly_name||b.entity_id,"es"));
+    const signature=JSON.stringify(rows.map(item=>[item.entity_id,item.attributes?.friendly_name]));
+    if(!force&&signature===this.setupSwitchSignature)return;
+    this.setupSwitchSignature=signature;
+    const select=this.q("#setup-switch"),chosen=this.setupChoice?.switch_entity_id||"";
+    select.replaceChildren(this.setupOption("","Sin enchufe"));
+    for(const item of rows)select.append(this.setupOption(item.entity_id,
+      (item.attributes?.friendly_name||item.entity_id)+" · "+item.entity_id));
+    if(chosen&&!rows.some(item=>item.entity_id===chosen))
+      select.append(this.setupOption(chosen,"Ya no disponible · "+chosen,true));
+    select.value=chosen;
+    this.q("#setup-switch-count").textContent=rows.length+" interruptor"+(rows.length===1?" disponible.":"es disponibles.");
+    this.validateSetup();
+  }
+  renderSetup(){
+    const userSelect=this.q("#setup-user"),selectedUid=this.setupChoice?.uid;
+    userSelect.replaceChildren(this.setupOption("","Elige un perfil"));
+    for(const user of this.setupUsers||[]){
+      const ready=Number.isInteger(user.slot)&&user.activated&&!!user.account_id_b64;
+      const label=(user.name||user.uid_hex||"Usuario "+user.uid)+(ready?"":" · no disponible");
+      userSelect.append(this.setupOption(user.uid,label,!ready));
+    }
+    if(selectedUid!=null&&!(this.setupUsers||[]).some(user=>user.uid===selectedUid))
+      userSelect.append(this.setupOption(selectedUid,"Perfil guardado ya no disponible",true));
+    userSelect.value=selectedUid==null?"":String(selectedUid);
+    const titleSelect=this.q("#setup-title"),selectedTitle=this.setupChoice?.title_id||"";
+    titleSelect.replaceChildren(this.setupOption("","Elige una aplicación"));
+    for(const title of this.setupTitles||[])
+      titleSelect.append(this.setupOption(title.title_id,(title.title_name||title.title_id)+" · "+title.title_id));
+    if(selectedTitle&&!(this.setupTitles||[]).some(title=>title.title_id===selectedTitle))
+      titleSelect.append(this.setupOption(selectedTitle,"Título guardado ya no disponible · "+selectedTitle,true));
+    titleSelect.value=selectedTitle;
+    this.renderSetupSwitches(true);
+    this.validateSetup();
+  }
+  validateSetup(){
+    const button=this.q("#save-setup"),message=this.q("#setup-validation"),choice=this.setupChoice||{};
+    const user=(this.setupUsers||[]).find(item=>item.uid===choice.uid);
+    const validUser=!!user&&Number.isInteger(user.slot)&&user.activated&&!!user.account_id_b64;
+    const validTitle=(this.setupTitles||[]).filter(item=>item.title_id===choice.title_id).length===1;
+    const validSwitch=!choice.switch_entity_id||!!this.ha?.states[choice.switch_entity_id]&&choice.switch_entity_id.startsWith("switch.");
+    const ready=!!this.setupLoaded&&!!this.online&&this.setupCatalogComplete===true&&!!this.ha?.user?.is_admin&&validUser&&validTitle&&validSwitch;
+    button.disabled=!ready||!!this.setupLoading||!!this.setupSaving;
+    button.classList.toggle("loading",!!this.setupSaving);
+    message.textContent=!this.setupLoaded?"Carga los datos para continuar.":!this.online?"La consola no responde.":
+      !this.setupCatalogComplete?"El catálogo de títulos está incompleto. Pulsa Actualizar datos cuando termine de cargar.":
+      !validUser?"Elige un perfil activo con cuenta identificable.":!validTitle?"Elige una aplicación del catálogo.":
+      !validSwitch?"El enchufe guardado ya no está disponible.":"Listo para guardar.";
+    return ready;
+  }
+  async loadSetup(force=false){
+    if(!this.ha?.user?.is_admin||this.setupLoading||(this.setupLoaded&&!force))return;
+    this.setupLoading=true;
+    this.q("#refresh-setup").disabled=true;
+    this.q("#setup-notice").textContent="Leyendo perfiles y aplicaciones…";
+    this.validateSetup();
+    try{
+      const data={entry_id:this.cfg.entry};
+      const [stored,users,games]=await Promise.all(["setup_status","users","list_games"].map(name=>
+        this.ha.callService("ps5_connect",name,data,undefined,true,true)));
+      const selection=this.serviceResult(stored),profileData=this.serviceResult(users),catalog=this.serviceResult(games);
+      if(!Array.isArray(profileData?.users)||!Array.isArray(catalog?.titles))throw new Error("Datos incompletos");
+      this.setupChoice={uid:Number.isInteger(selection?.uid)?selection.uid:null,
+        title_id:typeof selection?.title_id==="string"?selection.title_id:null,
+        switch_entity_id:typeof selection?.switch_entity_id==="string"?selection.switch_entity_id:""};
+      this.setupUsers=profileData.users;
+      this.setupCatalogComplete=catalog.incomplete===false&&catalog.registered_unavailable===false;
+      this.setupTitles=catalog.titles.filter(item=>!item.system&&item.title_id!=="PSUP00001")
+        .sort((a,b)=>(a.title_name||a.title_id).localeCompare(b.title_name||b.title_id,"es"));
+      this.setupLoaded=true;
+      this.renderSetup();
+      this.q("#setup-notice").textContent="";
+    }catch{
+      this.setupLoaded=false;this.setupCatalogComplete=false;
+      this.q("#setup-notice").textContent="No se pudieron cargar los datos. Comprueba la conexión y pulsa Actualizar datos.";
+    }finally{
+      this.setupLoading=false;this.q("#refresh-setup").disabled=false;this.validateSetup();
+    }
+  }
+  async saveSetup(){
+    if(!this.validateSetup()||this.setupSaving)return;
+    this.setupSaving=true;this.validateSetup();
+    this.q("#setup-notice").textContent="Validando y guardando elecciones…";
+    const choice={...this.setupChoice};
+    try{
+      const answer=await this.ha.callService("ps5_connect","save_setup",
+        {entry_id:this.cfg.entry,uid:choice.uid,title_id:choice.title_id,
+          switch_entity_id:choice.switch_entity_id||""},undefined,true,true);
+      const saved=this.serviceResult(answer);
+      if(saved?.uid!==choice.uid||saved?.title_id!==choice.title_id)throw new Error("Guardado sin verificar");
+      this.setupChoice={uid:saved.uid,title_id:saved.title_id,
+        switch_entity_id:saved.switch_entity_id||""};
+      this.q("#setup-notice").textContent="Elecciones guardadas en Home Assistant.";
+    }catch{
+      this.q("#setup-notice").textContent="No se pudieron guardar las elecciones. Revisa el perfil, el título y el enchufe antes de repetir.";
+    }finally{this.setupSaving=false;this.validateSetup();}
   }
   connectedCallback(){
     if(!this.profileTimer)this.profileTimer=setInterval(()=>this.tickPin(),1000);
@@ -199,12 +360,16 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.ha=ha;
     if (!this.cfg || !ha) return;
     if (this.menu) { this.menu.hass=ha; this.menu.narrow=this.mobile; }
+    this.q("#tab-setup").hidden=!ha.user?.is_admin;
+    if(this.setupActive&&!ha.user?.is_admin)this.showView("panel");
+    if(this.setupActive)this.renderSetupSwitches();
     const p=ha.states[this.cfg.player], s=ha.states[this.cfg.library], r=ha.states[this.cfg.recent];
     const startState=this.cfg.start_button?ha.states[this.cfg.start_button]:null;
     const signature=[p,s,r,startState,ha.user?.is_admin];
     if(this.last && signature.every((e,i)=>this.last[i]===e))return;
     this.last=signature;
     this.online=!!p && !["unknown","unavailable"].includes(p.state);
+    if(this.setupActive)this.validateSetup();
     this.profileOnline=this.online && !!s?.attributes?.profiles_available && !!ha.user?.is_admin;
     if(!this.profileOnline && this.wasProfileOnline){
       this.profiles=null;this.profilesLoaded=false;this.pin=null;this.pinLoaded=false;

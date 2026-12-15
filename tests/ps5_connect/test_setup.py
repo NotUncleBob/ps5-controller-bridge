@@ -1,0 +1,95 @@
+"""Offline tests for PS5 Connect setup selection validation."""
+
+import importlib.util
+from pathlib import Path
+import unittest
+
+
+SOURCE = Path(__file__).resolve().parents[2] / "custom_components" / "ps5_connect" / "setup.py"
+spec = importlib.util.spec_from_file_location("ps5_connect_setup_test", SOURCE)
+setup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(setup)
+
+
+class SetupTests(unittest.TestCase):
+    def setUp(self):
+        self.users = [{
+            "uid": 7, "name": "Player", "slot": 2, "activated": True,
+            "account_id_b64": "AQIDBAUGBwg=",
+        }]
+        self.titles = [{
+            "title_id": "PPSA00001", "title_name": "Installed",
+            "system": False,
+        }]
+
+    def test_accepts_verified_profile_catalog_title_and_current_switch(self):
+        selected = setup.validate_setup(
+            7, "PPSA00001", "switch.ps5_plug", self.users, self.titles,
+            lambda entity_id: entity_id == "switch.ps5_plug",
+        )
+        self.assertEqual(selected, {
+            "uid": 7, "title_id": "PPSA00001",
+            "switch_entity_id": "switch.ps5_plug",
+        })
+        self.assertEqual(
+            setup.setup_status({
+                "setup_uid": 7, "setup_title_id": "PPSA00001",
+                "setup_switch_entity_id": "switch.ps5_plug",
+                "show_panel": True,
+            }),
+            selected,
+        )
+
+    def test_refuses_ambiguous_or_unactivated_profile(self):
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            setup.validate_setup(
+                7, "PPSA00001", "", self.users * 2, self.titles,
+                lambda _: True,
+            )
+        for unusable in (
+            {**self.users[0], "slot": None},
+            {**self.users[0], "activated": False},
+            {**self.users[0], "account_id_b64": None},
+        ):
+            with self.subTest(unusable=unusable):
+                with self.assertRaisesRegex(ValueError, "verified"):
+                    setup.validate_setup(
+                        7, "PPSA00001", "", [unusable], self.titles,
+                        lambda _: True,
+                    )
+
+    def test_partial_catalog_cannot_validate_a_retained_title(self):
+        complete = {
+            "titles": self.titles,
+            "incomplete": False,
+            "registered_unavailable": False,
+        }
+        self.assertIs(setup.verified_catalog_titles(complete), self.titles)
+        for partial in (
+            {**complete, "incomplete": True},
+            {**complete, "registered_unavailable": True},
+            {**complete, "incomplete": None},
+        ):
+            with self.subTest(partial=partial):
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    setup.verified_catalog_titles(partial)
+    def test_refuses_system_or_ambiguous_title_and_stale_switch(self):
+        for titles in (
+            [{**self.titles[0], "system": True}],
+            self.titles * 2,
+        ):
+            with self.subTest(titles=titles):
+                with self.assertRaisesRegex(ValueError, "unambiguous"):
+                    setup.validate_setup(
+                        7, "PPSA00001", "", self.users, titles,
+                        lambda _: True,
+                    )
+        with self.assertRaisesRegex(ValueError, "no longer exists"):
+            setup.validate_setup(
+                7, "PPSA00001", "switch.missing", self.users, self.titles,
+                lambda _: False,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

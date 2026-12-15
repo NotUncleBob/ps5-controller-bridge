@@ -10,6 +10,33 @@ running_games:
 users:
   name: Console users
   description: Read local users, avatars and account IDs. Administrator only.
+setup_status:
+  name: Setup preferences
+  description: Read the saved console user, application and optional power switch. Administrator only.
+save_setup:
+  name: Save setup preferences
+  description: Validate and store a console user, installed application and optional Home Assistant switch. Administrator only.
+  fields:
+    uid:
+      name: Console user ID
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 4294967295
+          mode: box
+    title_id:
+      name: Installed application ID
+      required: true
+      selector:
+        text:
+    switch_entity_id:
+      name: Console power switch
+      description: Leave empty if no smart plug controls console power.
+      required: false
+      selector:
+        entity:
+          domain: switch
 activate_account:
   name: Activate console account
   description: Assign and verify an account ID for an unactivated user. Administrator only.
