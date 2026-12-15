@@ -14,6 +14,7 @@ ENV PATH="/opt/ps5ctl/bin:$PATH" PYTHONPATH="/app/host"
 COPY third_party/rp /src/rp
 COPY third_party/RP-LICENSE-GPL-3.0.txt /licenses/RP-LICENSE-GPL-3.0.txt
 
+# Nanopb needs py3-protobuf from apk; the ps5ctl venv does not include it.
 RUN apk add --no-cache --virtual .rp-build build-base cmake git pkgconf ffmpeg-dev \
     opus-dev openssl-dev protobuf-dev py3-protobuf linux-headers \
  && git init -q /src/chiaki \
@@ -24,6 +25,7 @@ RUN apk add --no-cache --virtual .rp-build build-base cmake git pkgconf ffmpeg-d
       third-party/nanopb third-party/jerasure third-party/gf-complete \
  && cmake -S /src/rp -B /src/build -DCHIAKI_NG=/src/chiaki \
       -DCMAKE_BUILD_TYPE=Release -Dnanopb_BUILD_GENERATOR=OFF \
+      -DPython3_EXECUTABLE=/usr/bin/python3 \
  && make -C /src/build -j2 rp rp_unit rp_title_unit rp_row_unit \
  && /src/build/rp_unit && /src/build/rp_title_unit && /src/build/rp_row_unit \
  && install -m 755 /src/build/rp /usr/local/bin/rp \
