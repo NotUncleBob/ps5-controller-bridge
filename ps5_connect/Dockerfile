@@ -28,7 +28,7 @@ RUN apk add --no-cache --virtual .rp-build build-base cmake git pkgconf ffmpeg-d
       -DPython3_EXECUTABLE=/usr/bin/python3 \
  && make -C /src/build -j2 rp rp_unit rp_title_unit rp_row_unit \
  && /src/build/rp_unit && /src/build/rp_title_unit && /src/build/rp_row_unit \
- && python3 /src/rp/tests/home_row_images.py /src/build/rp \
+ && /usr/bin/python3 /src/rp/tests/home_row_images.py /src/build/rp \
  && install -m 755 /src/build/rp /usr/local/bin/rp \
  && rm -rf /src \
  && apk del .rp-build
