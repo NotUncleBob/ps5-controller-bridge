@@ -39,6 +39,9 @@ COPY third_party/ps5ctl /app/host/ps5ctl
 COPY third_party/PS5CTL-LICENSE-GPL-3.0.txt /licenses/PS5CTL-LICENSE-GPL-3.0.txt
 COPY run.sh /app/run.sh
 RUN chmod 755 /app/run.sh
-RUN PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app/host python3 -m unittest discover -s /app/host/tests
+# Run discovery from the tests directory so stray same-named files in /app/host
+# cannot shadow the test modules.
+RUN cd /app/host/tests \
+ && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app/host python3 -m unittest discover -s .
 
 CMD ["/app/run.sh"]
