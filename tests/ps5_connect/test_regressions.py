@@ -4,6 +4,7 @@ import ast
 import asyncio
 import importlib.util
 from pathlib import Path
+import re
 import sys
 import tempfile
 from types import MethodType, ModuleType, SimpleNamespace
@@ -284,6 +285,38 @@ class CleanupServiceTests(unittest.TestCase):
         namespace["_cleanup_runtime_services"](hass, runtime, last=True)
         self.assertEqual(hass.services.handlers, {})
         self.assertNotIn("ps5_connect", hass.data)
+
+
+class CleanupArtworkTests(unittest.TestCase):
+    def test_uninstall_removes_y2jb_sidecar_and_keeps_ps5upload_artwork(self):
+        namespace = {"Path": Path, "re": re, "DOMAIN": "ps5_connect"}
+        folder = _compile_function(CLEANUP_SOURCE, "_folder", namespace)
+        namespace["_folder"] = folder
+        remove_art = _compile_function(CLEANUP_SOURCE, "_remove_art", namespace)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            managed = root / "www" / "ps5_connect"
+            managed.mkdir(parents=True)
+            current = managed / "PPSA01650.png"
+            y2jb = managed / "PPSA01650-y2jb.png"
+            unrelated_sidecar = managed / "PPSA99999-y2jb.png"
+            user_file = managed / "custom.png"
+            current.write_bytes(b"current icon")
+            y2jb.write_bytes(b"preserved Y2JB icon")
+            unrelated_sidecar.write_bytes(b"unrelated title")
+            user_file.write_bytes(b"unrelated user art")
+            ps5upload = root / "www" / "ps5"
+            ps5upload.mkdir()
+            old_art = ps5upload / "PPSA01650.png"
+            old_art.write_bytes(b"PS5Upload cache")
+
+            remove_art(root)
+
+            self.assertFalse(current.exists())
+            self.assertFalse(y2jb.exists())
+            self.assertTrue(unrelated_sidecar.exists())
+            self.assertTrue(user_file.exists())
+            self.assertTrue(old_art.exists())
 
 
 class PendingCoordinatorTests(unittest.IsolatedAsyncioTestCase):

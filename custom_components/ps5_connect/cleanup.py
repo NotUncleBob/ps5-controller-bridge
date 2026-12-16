@@ -63,7 +63,9 @@ def _remove_art(root):
         return
     for file in folder.iterdir():
         if (re.fullmatch(r"[A-Z]{4}[0-9]{5}\.png", file.name)
-                and not file.is_symlink() and file.is_file()):
+                or file.name == "PPSA01650-y2jb.png"):
+            if file.is_symlink() or not file.is_file():
+                continue
             file.unlink(missing_ok=True)
     if not any(folder.iterdir()):
         folder.rmdir()

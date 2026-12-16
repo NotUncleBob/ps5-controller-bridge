@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import fcntl
+import hashlib
 import ipaddress
 import logging
 import os
@@ -23,21 +24,33 @@ NAME = re.compile(r"[A-Za-z0-9._-]{1,32}\Z")
 KEY = re.compile(r"[0-9a-fA-F]{32}\Z")
 PIN = re.compile(r"[0-9]{8}\Z")
 PASSCODE = re.compile(r"[0-9]{4}\Z")
-YOUTUBE_ICON_PATH = Path("/homeassistant/www/ps5_connect/PPSA01650.png")
+YOUTUBE_ICON_PATHS = (
+    Path("/homeassistant/www/ps5_connect/PPSA01650-y2jb.png"),
+    Path("/homeassistant/www/ps5_connect/PPSA01650.png"),
+    Path(__file__).resolve().parent / "assets" / "youtube.png",
+)
 MAX_ALT_COVER_SIZE = 4 * 1024 * 1024
 
 
-def alternate_row_cover(title: str | None, category: str) -> str | None:
-    """Return the cached PS5Upload/console icon only for the YouTube media tile."""
+def alternate_row_covers(title: str | None, category: str) -> list[str]:
+    """Return distinct Y2JB and standard YouTube artwork for the YouTube media tile."""
     if category not in ("app", "media") or not isinstance(title, str) or title.strip().casefold() != "youtube":
-        return None
-    try:
-        info = YOUTUBE_ICON_PATH.lstat()
-    except OSError:
-        return None
-    if not stat.S_ISREG(info.st_mode) or not 45 <= info.st_size <= MAX_ALT_COVER_SIZE:
-        return None
-    return str(YOUTUBE_ICON_PATH)
+        return []
+    paths = []
+    seen = set()
+    for path in YOUTUBE_ICON_PATHS:
+        try:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or not 45 <= info.st_size <= MAX_ALT_COVER_SIZE:
+                continue
+            digest = hashlib.sha256(path.read_bytes()).digest()
+        except OSError:
+            continue
+        if digest in seen:
+            continue
+        seen.add(digest)
+        paths.append(str(path))
+    return paths
 
 
 def session_failure(report: str) -> str:
@@ -166,9 +179,12 @@ class RemotePlay:
                "RP_OCR_LANG": language, "LANG": "C.UTF-8",
                "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
         if action == "open":
-            alternate = alternate_row_cover(title, category)
-            if alternate:
-                env["RP_ROW_ALT_COVER"] = alternate
+            alternates = alternate_row_covers(title, category)
+            if alternates:
+                # Newlines separate paths; app artwork paths cannot contain newlines.
+                alternate_paths = "\n".join(alternates)
+                env["RP_ROW_ALT_COVER"] = alternate_paths
+                env["RP_LIBRARY_ALT_COVER"] = alternate_paths
         # Only an explicit edit overrides the stored code. Never put it in argv or env.
         if passcode is not None:
             env["RP_LOGIN_STDIN"] = "1"

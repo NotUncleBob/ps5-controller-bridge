@@ -21,13 +21,18 @@ static char *temp_dir(char *path) { return mkdtemp(path); }
 typedef struct { int unused; } Image;
 static struct { bool quit; } S;
 static bool interrupted, name_ok;
-static int frames[4][ROW_SLOTS], captures, reads, moves, name_checks, fail_capture;
+static int frames[4][ROW_SLOTS], captures, reads, moves, name_checks, fail_capture, alt_slot;
+static int alt_sequence[8], alt_sequence_len, alt_reads;
 static int row_place_by_name(const char *d, const char *c, const char *t) { return 12; }
 static int row_capture(Image *im) { return ++captures == fail_capture ? -1 : 0; }
 static void row_identify(const Image *im, const char *d, const char *c, int *who, double *diff, int target) {
   memcpy(who, frames[reads < 4 ? reads : 3], sizeof(frames[0]));
   memset(diff, 0, ROW_SLOTS * sizeof(*diff));
   reads++;
+}
+static int row_identify_alternate(const Image *im, const char *covers) {
+  int i = alt_reads++;
+  return i < alt_sequence_len ? alt_sequence[i] : alt_slot;
 }
 static void frame_free(Image *im) {}
 static double elapsed(void) { return 0; }
@@ -43,14 +48,21 @@ static int failed;
 static void reset(void) {
   memset(frames, 0, sizeof(frames));
   captures = reads = moves = name_checks = fail_capture = 0;
+  alt_sequence_len = alt_reads = 0;
+  memset(alt_sequence, 0, sizeof(alt_sequence));
+  alt_slot = -1;
   S.quit = interrupted = name_ok = false;
 }
 
 int main(void) {
-  char folder[] = "rp-row-XXXXXX", path[128];
+  char folder[] = "rp-row-XXXXXX", path[128], altpath[128];
   if (!temp_dir(folder)) return 2;
   snprintf(path, sizeof(path), "%s/media-012.png", folder);
+  snprintf(altpath, sizeof(altpath), "%s/youtube.png", folder);
   FILE *f = fopen(path, "wb");
+  if (!f) return 2;
+  fclose(f);
+  f = fopen(altpath, "wb");
   if (!f) return 2;
   fclose(f);
   setenv("RP_COVERS", folder, 1);
@@ -59,6 +71,8 @@ int main(void) {
 
   reset(); frames[0][0] = 12;  // Selected Y2JB with an unrecognized TitanCore next to it.
   CHECK(row_by_picture(&a) == 1 && moves == 0 && name_checks == 0);
+  reset(); frames[0][0] = 12; frames[0][2] = 12;
+  CHECK(row_by_picture(&a) == 0 && moves == 0 && name_checks == 0);  // Two logos for one place are ambiguous.
   reset(); frames[0][2] = 12; frames[0][0] = 6; frames[1][0] = 12; frames[1][1] = 8;
   CHECK(row_by_picture(&a) == 1 && moves == 1 && name_checks == 0);  // Target matches; neighbor changed.
   reset(); frames[0][3] = 12; frames[0][2] = 6; frames[0][4] = 8;
@@ -77,8 +91,28 @@ int main(void) {
   reset(); frames[1][3] = 12; frames[2][0] = 12;
   CHECK(row_by_picture(&a) == 1 && moves == 3 && captures == 3);  // New ordering left YouTube offscreen: reanchor.
 
+  setenv("RP_COVERS", "", 1);
+  setenv("RP_ROW_ALT_COVER", altpath, 1);
+  reset(); alt_slot = 0; name_ok = true;
+  CHECK(row_by_picture(&a) == 1 && captures == 1 && moves == 0 && name_checks == 1);
+  reset(); alt_slot = -2;
+  CHECK(row_by_picture(&a) == 0 && captures == 1 && moves == 0 && name_checks == 0);
+  reset(); alt_sequence[0] = 3; alt_sequence[1] = -2; alt_sequence_len = 2; name_ok = true;
+  CHECK(row_by_picture(&a) == 0 && captures == 2 && moves == 1 && name_checks == 0);
+  reset(); alt_sequence[0] = 3; alt_sequence[1] = -1; alt_sequence_len = 2; name_ok = true;
+  CHECK(row_by_picture(&a) == 0 && captures == 2 && moves == 1 && name_checks == 0);
+  reset(); alt_sequence[0] = 3; alt_sequence[1] = 2; alt_sequence[2] = -1;
+  alt_sequence_len = 3; name_ok = true;
+  CHECK(row_by_picture(&a) == 0 && captures == 3 && moves == 2 && name_checks == 0);
+  reset(); alt_slot = 0; name_ok = true; a.category = RP_CAT_GAME;
+  CHECK(row_by_picture(&a) == 0 && captures == 0);
+  a.category = RP_CAT_MEDIA;
+  setenv("RP_COVERS", folder, 1);
+  setenv("RP_ROW_ALT_COVER", "", 1);
+
+  remove(altpath);
   remove(path);
   rmdir(folder);
-  printf("home row recovery: 9 scenarios, %d failed\n", failed);
+  printf("home row recovery: 16 scenarios, %d failed\n", failed);
   return failed ? 1 : 0;
 }

@@ -1,13 +1,78 @@
 // Home-row selection; shared by nav.inc and the offline UI tests.
+static int row_unique_place(const int who[ROW_SLOTS], int place) {
+  int at = -1;
+  for (int k = 0; k < ROW_SLOTS; k++) {
+    if (who[k] != place) continue;
+    if (at >= 0) return -2;  // both known artwork variants are visible; let exact-name search disambiguate
+    at = k;
+  }
+  return at;
+}
+
+static bool row_is_youtube(const char *title) {
+  static const char want[] = "youtube";
+  if (!title || strlen(title) != sizeof(want) - 1) return false;
+  for (size_t i = 0; i < sizeof(want) - 1; i++) {
+    char c = title[i];
+    if (c >= 'A' && c <= 'Z') c = (char)(c + ('a' - 'A'));
+    if (c != want[i]) return false;
+  }
+  return true;
+}
+
+static int row_by_alternate_picture(const Action *a, const char *cover) {
+  if (a->category != RP_CAT_MEDIA || !row_is_youtube(a->title) || !cover || !*cover) return 0;
+  PLAN("sin escaneo previo: buscar la carátula alternativa de «%s» y confirmar su nombre exacto", a->title);
+  Image im;
+  int at = -1;
+  for (int view = 0; view < 2; view++) {
+    if (row_capture(&im)) return -1;
+    at = row_identify_alternate(&im, cover);
+    frame_free(&im);
+    if (at >= 0 || at == -2) break;
+    if (S.quit || interrupted) return -1;
+    if (view == 0) {
+      PLAN("la carátula no está visible: volver al principio de Multimedia y volver a buscarla");
+      tap(RP_DPAD_LEFT, ROW_MOVES);
+      sleep_ms(400);
+      tap(RP_DPAD_RIGHT, 1);
+      sleep_ms(600);
+    }
+  }
+  if (at == -2) {
+    PLAN("la carátula alternativa aparece en más de un mosaico: seguir por el nombre exacto");
+    return 0;
+  }
+  if (at < 0) return 0;
+  for (int move = 0; move < 3 && !S.quit && !interrupted; move++) {
+    if (at == 0) {
+      if (confirm_name(a->title, 1, 0, false)) return 1;
+      return 0;
+    }
+    int moves = at == 1 ? -1 : at - 1;
+    PLAN("la carátula alternativa de «%s» está a %d lugar(es); moverme y verificarla", a->title, abs(moves));
+    tap(moves < 0 ? RP_DPAD_LEFT : RP_DPAD_RIGHT, abs(moves));
+    sleep_ms(500);
+    if (row_capture(&im)) return -1;
+    at = row_identify_alternate(&im, cover);
+    frame_free(&im);
+    if (at == -2 || at < 0) break;
+  }
+  // After moving, only the same unique artwork at the selected tile plus the repeated exact label can confirm it.
+  if (at == 0 && confirm_name(a->title, 1, 0, false)) return 1;
+  return 0;
+}
+
 static int row_by_picture(const Action *a) {
   const char *dir = getenv("RP_COVERS"), *cat = a->category == RP_CAT_GAME ? "game" : "media";
-  if (!dir || !*dir) return 0;
+  const char *alt = getenv("RP_ROW_ALT_COVER");
+  if (!dir || !*dir) return row_by_alternate_picture(a, alt);
   int place = a->index ? a->index : row_place_by_name(dir, cat, a->title);
-  if (place <= 0) return 0;
+  if (place <= 0) return row_by_alternate_picture(a, alt);
   char path[700];
   snprintf(path, sizeof(path), "%s/%s-%03d.png", dir, cat, place);
   FILE *f = fopen(path, "rb");
-  if (!f) return 0;
+  if (!f) return row_by_alternate_picture(a, alt);
   fclose(f);
   PLAN("buscar «%s» (lugar %d del escaneo) en la fila por imagen: una captura y todos los mosaicos a la vez", a->title,
        place);
@@ -22,8 +87,11 @@ static int row_by_picture(const Action *a) {
     frame_free(&im);
     say("fila por imagen: %.0f ms", (elapsed() - t0) * 1000);
     row_say(who, d);
-    for (int k = 0; k < ROW_SLOTS; k++)
-      if (who[k] == place) at = k;
+    at = row_unique_place(who, place);
+    if (at == -2) {
+      PLAN("veo más de una versión del icono de «%s»: sigo por el nombre exacto", a->title);
+      return 0;
+    }
     if (at >= 0) break;
     if (S.quit || interrupted) return -1;
     if (view == 0) {
@@ -57,8 +125,7 @@ static int row_by_picture(const Action *a) {
     frame_free(&im);
     row_say(who, d);
     at = -1;
-    for (int k = 0; k < ROW_SLOTS; k++)
-      if (who[k] == place) at = k;
+    at = row_unique_place(who, place);
     // Neighbors are observations, not proof of the selected title. New/unknown apps and selection backgrounds
     // must not veto a clear target match, or authorize a launch when the target itself cannot be confirmed.
     if (at == 0) {

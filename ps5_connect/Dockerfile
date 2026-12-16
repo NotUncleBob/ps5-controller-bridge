@@ -12,6 +12,7 @@ RUN python3 -m venv /opt/ps5ctl \
 ENV PATH="/opt/ps5ctl/bin:$PATH" PYTHONPATH="/app/host"
 
 COPY third_party/rp /src/rp
+COPY host/assets/youtube.png /src/rp/tests/youtube.png
 COPY third_party/RP-LICENSE-GPL-3.0.txt /licenses/RP-LICENSE-GPL-3.0.txt
 
 # Nanopb needs py3-protobuf from apk; the ps5ctl venv does not include it.
@@ -29,6 +30,7 @@ RUN apk add --no-cache --virtual .rp-build build-base cmake git pkgconf ffmpeg-d
  && make -C /src/build -j2 rp rp_unit rp_title_unit rp_row_unit \
  && /src/build/rp_unit && /src/build/rp_title_unit && /src/build/rp_row_unit \
  && /usr/bin/python3 /src/rp/tests/home_row_images.py /src/build/rp \
+ && /usr/bin/python3 /src/rp/tests/picture_identity.py /src/build/rp \
  && install -m 755 /src/build/rp /usr/local/bin/rp \
  && rm -rf /src \
  && apk del .rp-build

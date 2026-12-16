@@ -9,6 +9,7 @@ Corte de fuente: 15 de diciembre de 2026. Este registro es para reproducir la im
 - Los módulos `ps5_connect/third_party/ps5ctl/bt` proceden de la misma revisión de rp-ps5-homeassistant. Se incorporaron los archivos de sesión, radio, emulación, modelos, registros y SDP, junto con su licencia GPL-3.0. El lector de registros y la emulación se adaptaron para reconocer los nombres de archivo del puente original sin modificar sus perfiles.
 - La importación opcional de identidades anteriores en `ps5_connect/host/lab_import.py` adapta la validación de `rp_ps5/backend/ps5ctl/controllers.py` de esa revisión. Lee `mando.json`, reportes y `bt-controller.bin` del origen de solo lectura y publica una copia validada en los datos privados de la app.
 - ha-ps5upload: HEAD 330ab3addea3c5cf52885b378c377a78a07f9c8e, con 35 rutas modificadas o sin seguimiento al momento del corte. El HEAD por sí solo no reproduce el árbol de trabajo importado; los archivos siguientes se tomaron del árbol local.
+- `ps5_connect/host/assets/youtube.png` es la referencia visual del logo estándar obtenida de la imagen de YouTube (US) en PSPKG, cuya ficha identifica PPSA01650. El logo Y2JB se conserva desde la carátula local de PS5Upload.
 
 ## Fuentes AVA1 importadas o adaptadas
 

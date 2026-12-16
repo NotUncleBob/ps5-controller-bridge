@@ -2079,14 +2079,56 @@ static int load_picture(const char *path, Image *im) {
 // far (over 20): measured 2026-11-11 over two scans of 13 apps, the same title 0.2-3.6 apart, different ones 31 or
 // more. 0: no such certainty. -1: there is no picture of that place.
 
+// Alternate artwork paths are newline-separated. A title may have more than one valid visual identity.
+static char *next_cover_path(char **cursor) {
+  while (cursor && *cursor && **cursor) {
+    char *start = *cursor;
+    char *end = strchr(start, '\n');
+    if (end) {
+      *end = 0;
+      *cursor = end + 1;
+    } else {
+      *cursor = NULL;
+    }
+    if (*start) return start;
+  }
+  return NULL;
+}
+
+// Compare an unindexed library tile to every known YouTube appearance. Callers still confirm its exact visible name.
+static int alternate_library_picture_match(const Image *im, int col, int top, int category, const char *title) {
+  char normalized[160];
+  norm_title(title, normalized, sizeof(normalized));
+  if (category != RP_CAT_MEDIA || strcmp(normalized, "youtube")) return 0;
+  const char *paths = getenv("RP_LIBRARY_ALT_COVER");
+  char *copy = paths && *paths ? strdup(paths) : NULL;
+  if (!copy) return 0;
+  double best = 1e9;
+  char *cursor = copy, *path;
+  while ((path = next_cover_path(&cursor))) {
+    Image alt;
+    if (load_picture(path, &alt)) continue;
+    bool ready = (alt.w == 296 && alt.h == 296) || !frame_resize(&alt, 296, 296);
+    if (ready) {
+      double d = cover_diff(im, 172 + col * 320, top, &alt, 0, 0);
+      if (d < best) best = d;
+    }
+    frame_free(&alt);
+  }
+  free(copy);
+  return best < PIC_SAME ? 1 : 0;
+}
+
 static int picture_match(const Image *im, int col, int top, int category, int place, const char *title) {
   const char *dir = getenv("RP_COVERS"), *cat = category == RP_CAT_GAME ? "game" : "media";
-  if (!dir || !*dir) return -1;
+  if (!dir || !*dir)
+    return place <= 0 ? alternate_library_picture_match(im, col, top, category, title) : -1;
   char path[700], line[256] = "", a[160], b[160];
   // The picture is of the title the scan saw there: it only answers for that same name.
   snprintf(path, sizeof(path), "%s/%s-%03d.name", dir, cat, place);
   FILE *nf = fopen(path, "r");
-  if (!nf) return -1;
+  if (!nf)
+    return place <= 0 ? alternate_library_picture_match(im, col, top, category, title) : -1;
   if (!fgets(line, sizeof(line), nf)) line[0] = 0;
   fclose(nf);
   norm_title(line, a, sizeof(a));
@@ -2097,9 +2139,30 @@ static int picture_match(const Image *im, int col, int top, int category, int pl
   }
   snprintf(path, sizeof(path), "%s/%s-%03d.sel.png", dir, cat, place);
   Image ref;
-  if (load_picture(path, &ref)) return -1;
-  double same = cover_diff(im, 172 + col * 320, top, &ref, 0, 0), closest = 1e9;
-  frame_free(&ref);
+  double same = 1e9, closest = 1e9;
+  if (!load_picture(path, &ref)) {
+    same = cover_diff(im, 172 + col * 320, top, &ref, 0, 0);
+    frame_free(&ref);
+  }
+  // YouTube may appear as Y2JB or with its standard logo. Normalize every alternate to the 296 px library tile.
+  const char *alt_covers = getenv("RP_LIBRARY_ALT_COVER");
+  char *alt_copy = alt_covers && *alt_covers ? strdup(alt_covers) : NULL;
+  if (category == RP_CAT_MEDIA && !strcmp(b, "youtube") && alt_copy) {
+    char *cursor = alt_copy, *alt_path;
+    while ((alt_path = next_cover_path(&cursor))) {
+      Image alt;
+      if (!load_picture(alt_path, &alt)) {
+        bool ready = (alt.w == 296 && alt.h == 296) || !frame_resize(&alt, 296, 296);
+        if (ready) {
+          double d = cover_diff(im, 172 + col * 320, top, &alt, 0, 0);
+          if (d < same) same = d;
+        }
+        frame_free(&alt);
+      }
+    }
+  }
+  free(alt_copy);
+  if (same >= 1e9) return -1;
   int other = 0;
   for (int j = 1; j <= MAX_LIB; j++) {
     if (j == place) continue;
@@ -2176,7 +2239,9 @@ static int row_place_by_name(const char *dir, const char *cat, const char *title
 
 // Match the target independently of its current position, on two settled frames. No stored neighbors required.
 static int confirm_library_picture(const Action *a, const Image *im, int col, int top, int reference) {
-  if (reference <= 0 || picture_match(im, col, top, a->category, reference, a->title) != 1) return 0;
+  if (picture_match(im, col, top, a->category, reference, a->title) != 1) return 0;
+  // Without a scan, the visual signature is checked on each candidate; find_in_library also confirms its exact label.
+  if (reference <= 0) return 1;
   Image next;
   int c = -1, t = 0;
   if (capture_settled(&next, &c, &t)) return -1;
@@ -2184,6 +2249,21 @@ static int confirm_library_picture(const Action *a, const Image *im, int col, in
               picture_match(&next, c, t, a->category, reference, a->title) == 1;
   frame_free(&next);
   return same ? 1 : 0;
+}
+
+static bool library_match_authorized(int category, const char *title, int reference,
+                                    int visual_match, bool exact_name) {
+  if (!exact_name) return false;
+  if (reference > 0 || category != RP_CAT_MEDIA) return true;
+  char normalized[160];
+  norm_title(title, normalized, sizeof(normalized));
+  return strcmp(normalized, "youtube") || visual_match == 1;
+}
+
+static int library_candidate_decision(int category, const char *title, int reference,
+                                      int visual_match, bool exact_name) {
+  if (visual_match < 0) return -1;
+  return library_match_authorized(category, title, reference, visual_match, exact_name) ? 1 : 0;
 }
 
 static int find_in_library(const Action *a) {
@@ -2213,7 +2293,7 @@ static int find_in_library(const Action *a) {
     // A dropped move must never authorize launching another app. Identity is checked at the observed focus.
     int visual = confirm_library_picture(a, &im, col, top, reference);
     if (visual < 0) { frame_free(&im); return -1; }
-    if (visual == 1) {
+    if (visual == 1 && reference > 0) {
       frame_free(&im);
       ESTOY("«%s» encontrado por su imagen en la biblioteca actual, columna %d (referencia %d del escaneo)",
             a->title, col + 1, reference);
@@ -2232,10 +2312,12 @@ static int find_in_library(const Action *a) {
     remember(idx, seen);
     ESTOY("en el título %d de la biblioteca (fila %d, columna %d): «%s»%s", idx + 1, idx / 5 + 1, col + 1, seen,
           exact ? " (es el buscado, exacto)" : "");
-    if (exact) {
+    if (exact && library_candidate_decision(a->category, a->title, reference, visual, exact) == 1) {
       frame_free(&im);
       return settle_match(a->title, idx, col, top, by_name);
     }
+    if (exact)
+      PLAN("el nombre dice YouTube, pero ninguna de sus dos firmas visuales coincide; no abrir y seguir comprobando");
 
     // At the start of each screen (two rows), one look at every cover in view: some carry the name.
     if (col == 0 && (idx / 5) % 2 == 0) {
@@ -2263,11 +2345,17 @@ static int find_in_library(const Action *a) {
         sleep_ms(700);
         if (nav_capture(&im)) return -1;
         if (find_focus(&im, &col, &top)) {
+          int jump_visual = confirm_library_picture(a, &im, col, top, reference);
+          if (jump_visual < 0) {
+            frame_free(&im);
+            return -1;
+          }
           exact = lib_name_is(&im, col, top, a->title, seen, sizeof(seen));
           ESTOY("en el título %d de la biblioteca (columna %d): «%s»%s", jump + 1, col + 1, seen,
                 exact ? " (es el buscado, exacto)" : "");
           frame_free(&im);
-          if (exact) {
+          if (exact && library_candidate_decision(a->category, a->title, reference,
+                                                  jump_visual, exact) == 1) {
             remember(jump, seen);
             return settle_match(a->title, jump, col, top, by_name);
           }
@@ -2352,6 +2440,23 @@ static double row_diff(const RowSig *a, const RowSig *b) {
   return d / (ROW_G * ROW_G * 3);
 }
 
+static int row_load_alternates(const char *paths, RowSig signatures[], int capacity) {
+  if (!paths || !*paths || capacity <= 0) return 0;
+  char *copy = strdup(paths);
+  if (!copy) return 0;
+  int count = 0;
+  char *cursor = copy, *path;
+  while (count < capacity && (path = next_cover_path(&cursor))) {
+    Image im;
+    if (load_picture(path, &im)) continue;
+    row_sig(&im, 0, 0, im.w, im.h, &signatures[count]);
+    frame_free(&im);
+    count++;
+  }
+  free(copy);
+  return count;
+}
+
 static void row_slot(int k, int *x, int *y, int *s) {
   if (k == 0) { *x = 172, *y = 126, *s = 168; return; }
   *y = 127, *s = 106;
@@ -2360,7 +2465,7 @@ static void row_slot(int k, int *x, int *y, int *s) {
 
 typedef struct {
   const char *dir, *cat;
-  const char *alt_cover;
+  const char *alt_covers;
   const RowSig *slots;
   int nslots, first, step, target;
   int place[ROW_COVERS];
@@ -2369,38 +2474,32 @@ typedef struct {
 } RowJob;
 
 // One thread's share of the covers: load each, its signature, its difference to every slot. The selected title may
-// have a second known artwork (for example YouTube after the console replaces the Y2JB tile); both identify the same
-// library place, so keep only that place's closest signature for each slot.
+// have multiple known artworks (YouTube can appear as Y2JB or with its standard logo); they identify one library place.
 static void *row_worker(void *arg) {
   RowJob *j = arg;
   for (int p = 1 + j->first; p <= MAX_LIB && j->n < ROW_COVERS; p += j->step) {
     char path[700];
     snprintf(path, sizeof(path), "%s/%s-%03d.png", j->dir, j->cat, p);
     Image c;
-    if (load_picture(path, &c)) {
+    RowSig s;
+    bool have_base = !load_picture(path, &c);
+    if (have_base) {
+      row_sig(&c, 0, 0, c.w, c.h, &s);
+      frame_free(&c);
+    } else {
       FILE *f = fopen(path, "rb");  // the places are 1..N: a missing file is the end; one that does not read, skipped
       if (!f) break;
       fclose(f);
-      continue;
     }
-    RowSig s;
-    row_sig(&c, 0, 0, c.w, c.h, &s);
-    frame_free(&c);
-    RowSig alt;
-    bool have_alt = false;
-    if (p == j->target && !strcmp(j->cat, "media") && j->alt_cover && *j->alt_cover) {
-      Image image;
-      if (!load_picture(j->alt_cover, &image)) {
-        row_sig(&image, 0, 0, image.w, image.h, &alt);
-        frame_free(&image);
-        have_alt = true;
-      }
-    }
+    RowSig alts[8];
+    int nalt = p == j->target && !strcmp(j->cat, "media")
+        ? row_load_alternates(j->alt_covers, alts, 8) : 0;
+    if (!have_base && !nalt) continue;
     j->place[j->n] = p;
     for (int k = 0; k < j->nslots; k++) {
-      double d = row_diff(&s, &j->slots[k]);
-      if (have_alt) {
-        double alt_d = row_diff(&alt, &j->slots[k]);
+      double d = have_base ? row_diff(&s, &j->slots[k]) : 1e9;
+      for (int i = 0; i < nalt; i++) {
+        double alt_d = row_diff(&alts[i], &j->slots[k]);
         if (alt_d < d) d = alt_d;
       }
       j->d[j->n][k] = d;
@@ -2425,9 +2524,9 @@ static void row_identify(const Image *im, const char *dir, const char *cat, int 
   static RowJob jobs[NT];
   pthread_t th[NT];
   bool started[NT] = {false};
-  const char *alt_cover = getenv("RP_ROW_ALT_COVER");
+  const char *alt_covers = getenv("RP_ROW_ALT_COVER");
   for (int t = 0; t < NT; t++) {
-    jobs[t] = (RowJob){.dir = dir, .cat = cat, .alt_cover = alt_cover, .slots = slots,
+    jobs[t] = (RowJob){.dir = dir, .cat = cat, .alt_covers = alt_covers, .slots = slots,
                        .nslots = nslots, .first = t, .step = NT, .target = target, .n = 0};
     started[t] = !thread_start(&th[t], row_worker, &jobs[t]);
     if (!started[t]) row_worker(&jobs[t]);
@@ -2457,6 +2556,36 @@ static void row_identify(const Image *im, const char *dir, const char *cat, int 
       say("fila: mosaico %d, objetivo %d a %.1f; mejor %d a %.1f, segundo a %.1f%s", k, target, target_d,
           bp, best_d[k], second, who[k] == target ? " (objetivo reconocido)" : "");
   }
+}
+
+// Identify any alternate YouTube artwork when no prior library scan supplied a reference image. The caller still
+// requires an exact, repeated title-name read before it can open the selected app.
+static int row_identify_alternate(const Image *im, const char *covers) {
+  RowSig targets[8];
+  int ntargets = row_load_alternates(covers, targets, 8);
+  if (!ntargets) return -1;
+  int nslots = 0, best_slot = -1;
+  double best = 1e9, second = 1e9;
+  for (int k = 0; k < ROW_SLOTS; k++) {
+    int x, y, s;
+    row_slot(k, &x, &y, &s);
+    if (x + s > REF_W) break;
+    RowSig slot;
+    row_sig(im, x, y, s, s, &slot);
+    double d = 1e9;
+    for (int i = 0; i < ntargets; i++) {
+      double candidate = row_diff(&targets[i], &slot);
+      if (candidate < d) d = candidate;
+    }
+    if (d < best) second = best, best = d, best_slot = k;
+    else if (d < second) second = d;
+    nslots++;
+  }
+  bool clear = (best <= ROW_MATCH && second >= ROW_OTHER) ||
+               (best <= ROW_NEAR && second >= ROW_LEAD * best && second - best >= ROW_MARGIN);
+  say("fila sin escaneo: mejor mosaico %d a %.1f, segundo a %.1f%s", best_slot, best, second,
+      clear ? " (único)" : "");
+  return nslots && clear ? best_slot : (best <= ROW_NEAR ? -2 : -1);
 }
 
 // A capture of the row once two in a row are alike (effects and the slide of the row; up to 6, 150 ms apart).

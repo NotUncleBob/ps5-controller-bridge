@@ -1030,6 +1030,13 @@ int main(int argc, char **argv) {
     frame_free(&im);
     return 0;
   }
+  if (!strcmp(cmd, "_libdecision") && i + 5 < argc) {  // test: title-name plus artwork policy for a library candidate
+    int category = !strcmp(argv[i + 1], "game") ? RP_CAT_GAME : RP_CAT_MEDIA;
+    int decision = library_candidate_decision(category, argv[i + 2], atoi(argv[i + 3]),
+                                             atoi(argv[i + 4]), atoi(argv[i + 5]) != 0);
+    printf("%d\n", decision);
+    return 0;
+  }
   if (!strcmp(cmd, "_row") && i + 3 < argc) {  // test: the home row by picture on a saved capture
     Image im;
     if (load_picture(argv[i + 1], &im)) return 1;
@@ -1040,6 +1047,13 @@ int main(int argc, char **argv) {
     row_identify(&im, argv[i + 2], argv[i + 3], who, d, i + 4 < argc ? atoi(argv[i + 4]) : 0);
     printf("%.0f ms\n", (elapsed() - t) * 1000);
     row_say(who, d);
+    frame_free(&im);
+    return 0;
+  }
+  if (!strcmp(cmd, "_row_alt") && i + 2 < argc) {  // test: one alternate home-row image without a saved scan
+    Image im;
+    if (load_picture(argv[i + 1], &im)) return 1;
+    printf("%d\n", row_identify_alternate(&im, argv[i + 2]));
     frame_free(&im);
     return 0;
   }

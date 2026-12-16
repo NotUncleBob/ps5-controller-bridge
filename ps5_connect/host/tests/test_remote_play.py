@@ -71,48 +71,77 @@ class RemotePlayTests(unittest.TestCase):
         control.assert_called_once_with("192.168.1.8", "user_7", "open", "YouTube", "spa",
                                         category="app", index=None)
 
-    def test_open_youtube_uses_cached_console_icon_as_alternate_row_cover(self):
+    def test_open_youtube_passes_both_artwork_signatures_to_row_and_library_matchers(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            icon = root / "PPSA01650.png"
-            icon.write_bytes(b"PNG icon fixture" * 8)
-            client = remote_play.RemotePlay(root / "data")
+            y2jb = root / "PPSA01650-y2jb.png"
+            youtube = root / "youtube.png"
+            y2jb.write_bytes(b"Y2JB fixture" * 8)
+            youtube.write_bytes(b"YouTube fixture" * 8)
+            alternates = (y2jb, youtube)
+            data = root / "data"
+            data.mkdir()
+            client = remote_play.RemotePlay(data)
             for category in ("media", "app"):
                 with self.subTest(category=category):
-                    with (mock.patch.object(remote_play, "YOUTUBE_ICON_PATH", icon, create=True),
+                    with (mock.patch.object(remote_play, "YOUTUBE_ICON_PATHS", alternates),
                           mock.patch.object(client, "profiles", return_value=["user_7"]),
-                          mock.patch.object(Path, "open", mock.mock_open()),
                           mock.patch.object(remote_play.fcntl, "flock"),
                           mock.patch.object(remote_play.subprocess, "run",
                                             return_value=subprocess.CompletedProcess([], 0, "", "")) as run):
                         result = client.open_title("192.168.1.8", "user_7", "YouTube", "spa",
                                                    category=category, index=7)
                     self.assertTrue(result["confirmed"])
-                    self.assertEqual(run.call_args.kwargs["env"]["RP_ROW_ALT_COVER"], str(icon))
+                    expected = "\n".join(map(str, alternates))
+                    self.assertEqual(run.call_args.kwargs["env"]["RP_ROW_ALT_COVER"], expected)
+                    self.assertEqual(run.call_args.kwargs["env"]["RP_LIBRARY_ALT_COVER"], expected)
 
     def test_alternate_youtube_icon_is_not_used_for_other_titles_or_categories(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            icon = root / "PPSA01650.png"
-            icon.write_bytes(b"PNG icon fixture" * 8)
-            client = remote_play.RemotePlay(root / "data")
+            icon = root / "PPSA01650-y2jb.png"
+            icon.write_bytes(b"Y2JB fixture" * 8)
+            data = root / "data"
+            data.mkdir()
+            client = remote_play.RemotePlay(data)
             for title, category in (("YouTube Max’d", "media"), ("YouTube", "game"),
                                     ("Autoloader", "app")):
                 with self.subTest(title=title, category=category):
-                    with (mock.patch.object(remote_play, "YOUTUBE_ICON_PATH", icon, create=True),
+                    with (mock.patch.object(remote_play, "YOUTUBE_ICON_PATHS", (icon,)),
                           mock.patch.object(client, "profiles", return_value=["user_7"]),
-                          mock.patch.object(Path, "open", mock.mock_open()),
                           mock.patch.object(remote_play.fcntl, "flock"),
                           mock.patch.object(remote_play.subprocess, "run",
                                             return_value=subprocess.CompletedProcess([], 0, "", "")) as run):
                         client.open_title("192.168.1.8", "user_7", title, "spa",
                                           category=category, index=7)
                     self.assertNotIn("RP_ROW_ALT_COVER", run.call_args.kwargs["env"])
+                    self.assertNotIn("RP_LIBRARY_ALT_COVER", run.call_args.kwargs["env"])
 
     def test_youtube_without_cached_icon_keeps_the_single_saved_reference(self):
-        with mock.patch.object(remote_play, "YOUTUBE_ICON_PATH",
-                               Path("/no-such-ha-config/youtube.png"), create=True):
-            self.assertIsNone(remote_play.alternate_row_cover("YouTube", "media"))
+        with mock.patch.object(remote_play, "YOUTUBE_ICON_PATHS",
+                               (Path("/no-such-ha-config/youtube.png"),)):
+            self.assertEqual(remote_play.alternate_row_covers("YouTube", "media"), [])
+
+    def test_identical_ps5upload_and_backup_images_are_only_one_signature(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            backup = root / "PPSA01650-y2jb.png"
+            current = root / "PPSA01650.png"
+            youtube = root / "youtube.png"
+            backup.write_bytes(b"same Y2JB image" * 8)
+            current.write_bytes(backup.read_bytes())
+            youtube.write_bytes(b"different YouTube logo" * 8)
+            with mock.patch.object(remote_play, "YOUTUBE_ICON_PATHS",
+                                   (backup, current, youtube)):
+                self.assertEqual(remote_play.alternate_row_covers("YouTube", "media"),
+                                 [str(backup), str(youtube)])
+
+    def test_youtube_alternate_sources_include_preserved_and_standard_logos(self):
+        self.assertEqual(remote_play.YOUTUBE_ICON_PATHS, (
+            Path("/homeassistant/www/ps5_connect/PPSA01650-y2jb.png"),
+            Path("/homeassistant/www/ps5_connect/PPSA01650.png"),
+            Path(__file__).resolve().parents[1] / "assets" / "youtube.png",
+        ))
 
     def test_wake_packet_uses_decimal_credential_and_one_target(self):
         with mock.patch.object(ddp.socket, "socket") as socket:

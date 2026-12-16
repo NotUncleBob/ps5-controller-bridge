@@ -94,6 +94,8 @@ int main(void) {
   CHECK(goto_title(&a) == 0 && row_names == 1 && hints == 0 && searches == 0 && crosses == 1);
   reset(); row_name_result = -1;  // Row search failed: do not launch blindly.
   CHECK(goto_title(&a) == -1 && row_names == 1 && hints == 0 && crosses == 0);
+  reset(); row_result = 0; row_name_result = 0; search_result = 0;  // Ambiguous artwork is not enough to open.
+  CHECK(goto_title(&a) == -1 && row_names == 1 && searches == 1 && crosses == 0);
   reset(); a.category = RP_CAT_AUTO; a.index = 0; // An application checks Multimedia first, using R1, then Games only if absent.
   reference = 0;
   media_row_result = 1;
@@ -103,6 +105,6 @@ int main(void) {
   game_row_result = 0; game_row_name_result = 1; a.category = RP_CAT_AUTO; a.index = 0;
   CHECK(goto_title(&a) == 0 && homes == 2 && categories[0] == RP_CAT_MEDIA &&
         categories[1] == RP_CAT_GAME && searches == 1 && crosses == 1);
-  printf("title opening recovery: 15 scenarios, %d failed\n", failed);
+  printf("title opening recovery: 16 scenarios, %d failed\n", failed);
   return failed ? 1 : 0;
 }
