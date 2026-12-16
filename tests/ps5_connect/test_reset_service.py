@@ -172,7 +172,7 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
         self.ns["prepare_controller_usb"] = Mock(return_value=prepared)
         request = SimpleNamespace(service="prepare_controller_usb", data={"entry_id": "entry"})
         self.assertEqual(await self.handle(request), prepared)
-        self.ns["prepare_controller_usb"].assert_called_once_with("192.168.1.50")
+        self.ns["prepare_controller_usb"].assert_called_once_with("192.168.1.50", False, False)
         options = self.hass.config_entries.async_update_entry.call_args.kwargs["options"]
         self.assertEqual(options, {"setup_controller_type": "dualshock4", "setup_usb_controller": "ds4-usb"})
         self.entry.options = options
@@ -183,6 +183,18 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "DualShock 4"):
             await self.handle(request)
         self.assertEqual(self.ns["prepare_controller_usb"].call_count, 2)
+
+    async def test_usb_setup_passes_jailbreak_and_explicit_loader_cleanup_consent(self):
+        prepared = {"prepared": True, "profile": {"name": "ds4-usb", "type": "dualshock4",
+                    "format": "ps5ctl", "has_record": True}}
+        self.entry.options.update(setup_has_jailbreak=True, setup_controller_type="dualshock4")
+        self.ns["prepare_controller_usb"] = Mock(return_value=prepared)
+        request = SimpleNamespace(service="prepare_controller_usb", data={
+            "entry_id": "entry", "allow_temporary_cleanup": True})
+
+        self.assertEqual(await self.handle(request), prepared)
+
+        self.ns["prepare_controller_usb"].assert_called_once_with("192.168.1.50", True, True)
 
     async def test_old_identity_import_is_explicit_and_stays_with_configured_console(self):
         result = await self.handle(SimpleNamespace(

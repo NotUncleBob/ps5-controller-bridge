@@ -23,7 +23,7 @@ from controllers import (ControllerProfilesError, archive_controller_profile, ch
                          list_controller_profiles, prepare_usb_controller, restore_controller_profile)
 from remote_play import RemotePlay, RemotePlayActionError, RemotePlayError
 
-VERSION = "0.3.24"
+VERSION = "0.3.25"
 NAVIGATION = Path(__file__).with_name("navigation.js").read_text(encoding="utf-8")
 NAVIGATION_HASH = base64.b64encode(hashlib.sha256(NAVIGATION.encode()).digest()).decode()
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
@@ -320,9 +320,16 @@ class Handler(BaseHTTPRequestHandler):
                 result = {"confirmed": confirmation["confirmed"],
                           "title_id": title_id}
             elif route == "/api/controllers/usb/prepare":
-                if not configured_ip() or request.get("console_ip") != configured_ip():
+                console_ip = configured_ip()
+                if not console_ip or request.get("console_ip") != console_ip:
                     raise ValueError("The local app is configured for another console")
-                result = prepare_usb_controller(CONTROLLER_DATA)
+                has_jailbreak = request.get("has_jailbreak", False)
+                allow_temporary_cleanup = request.get("allow_temporary_cleanup", False)
+                if type(has_jailbreak) is not bool or type(allow_temporary_cleanup) is not bool:
+                    raise ValueError("Invalid USB setup options")
+                result = prepare_usb_controller(
+                    CONTROLLER_DATA, console_ip=console_ip, has_jailbreak=has_jailbreak,
+                    allow_temporary_cleanup=allow_temporary_cleanup)
             elif route == "/api/controllers/check-backups":
                 result = {"names": check_controller_backups(
                     CONTROLLER_DATA, request.get("backup_ids"))}

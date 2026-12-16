@@ -302,7 +302,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 </dialog>
 <small id="setup-title-help">Selecciona la aplicación que usarás para liberar la consola. El catálogo se lee desde PS5Upload.</small><div class="actions"><button id="save-title" type="button" class="primary" disabled>Continuar con esta aplicación</button></div><small id="save-title-status" role="status"></small></div>
 <div id="library-card" class="setup-card"><h3>Biblioteca</h3><p>Se revisará cada título mediante Uso a distancia. Este proceso puede tardar varios minutos.</p><p id="library-scan-progress" role="status">Preparando el escaneo…</p><div class="actions"><button id="retry-library-scan" type="button">Reintentar escaneo</button></div></div>
-<div id="controller-card" class="setup-card"><h3 id="controller-heading">Mando Bluetooth</h3><div id="usb-completed" hidden><p>DualShock 4 guardado. Ya puedes desconectar el cable USB.</p><div class="actions"><button id="use-usb" type="button" class="primary">Continuar a verificar Bluetooth</button></div></div><div id="controller-usb" hidden><p id="usb-instructions"></p><p id="usb-status" role="status"></p><div class="actions"><button id="retry-usb" type="button">Reintentar detección USB</button></div></div><div id="controller-saved"><p>Elige la identidad guardada del mando. Apaga el mando físico y verifica Bluetooth para completar el alta.</p><label for="setup-controller">Identidad del mando</label><select id="setup-controller"><option value="">Elige una identidad</option></select><small id="controller-empty-status" role="status" hidden></small><div class="actions"><button id="open-verify-controller" type="button" class="primary" disabled>Verificar mando Bluetooth</button></div><small id="setup-controller-status" role="status"></small></div><div id="lab-import" hidden><label for="lab-controller">Identidad anterior en Home Assistant</label><select id="lab-controller"><option value="">Elige una identidad para importar</option></select><small>Se copiará y verificará. El original permanecerá en su ubicación.</small><div class="actions"><button id="import-lab-controller" type="button" disabled>Importar identidad anterior</button></div><small id="lab-import-status" role="status"></small></div></div>
+<div id="controller-card" class="setup-card"><h3 id="controller-heading">Mando Bluetooth</h3><div id="usb-completed" hidden><p>DualShock 4 guardado. Ya puedes desconectar el cable USB.</p><div class="actions"><button id="use-usb" type="button" class="primary">Continuar a verificar Bluetooth</button></div></div><div id="controller-usb" hidden><p id="usb-instructions"></p><p id="usb-status" role="status"></p><div class="actions"><button id="retry-usb" type="button">Reintentar lectura USB</button><button id="authorize-usb-loader" type="button" hidden>Autorizar uso temporal de Payload Manager</button></div></div><dialog id="usb-loader-consent" aria-labelledby="usb-loader-consent-title"><h2 id="usb-loader-consent-title">Autorizar Payload Manager</h2><p>PS5 Connect puede cargar elfldr v0.28 desde Payload Manager para leer el registro Bluetooth. Al terminar, eliminará el archivo temporal y comprobará que ya no esté allí. No se escribe en la PS5 su registro ni la clave del mando.</p><div class="actions"><button id="cancel-usb-loader-consent" type="button">Cancelar</button><button id="confirm-usb-loader-consent" type="button" class="primary">Autorizar y continuar</button></div></dialog><div id="controller-saved"><p>Elige la identidad guardada del mando. Apaga el mando físico y verifica Bluetooth para completar el alta.</p><label for="setup-controller">Identidad del mando</label><select id="setup-controller"><option value="">Elige una identidad</option></select><small id="controller-empty-status" role="status" hidden></small><div class="actions"><button id="open-verify-controller" type="button" class="primary" disabled>Verificar mando Bluetooth</button></div><small id="setup-controller-status" role="status"></small></div><div id="lab-import" hidden><label for="lab-controller">Identidad anterior en Home Assistant</label><select id="lab-controller"><option value="">Elige una identidad para importar</option></select><small>Se copiará y verificará. El original permanecerá en su ubicación.</small><div class="actions"><button id="import-lab-controller" type="button" disabled>Importar identidad anterior</button></div><small id="lab-import-status" role="status"></small></div></div>
 <div id="switch-card" class="setup-card">
 <div id="usb-success" role="status" hidden><strong>✓ DualShock 4 guardado por USB</strong><small>Bluetooth verificado. Ya puedes desconectar el cable.</small></div>
 <label for="setup-switch">Enchufe de alimentación</label><select id="setup-switch" aria-describedby="setup-switch-help"><option value="">Sin enchufe</option></select><small id="setup-switch-help">Los interruptores de Home Assistant se cargan al abrir esta pantalla.</small><small id="setup-switch-count"></small><div class="actions"><button id="save-switch" type="button" class="primary" disabled>Guardar elección de enchufe</button></div><small id="save-switch-status" role="status"></small></div>
@@ -398,6 +398,12 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#retry-library-scan").onclick = () => this.startLibraryScan(true);
     this.q("#setup-controller").onchange = () => this.renderSetupController();
     this.q("#retry-usb").onclick = () => this.checkControllerUSB(true);
+    this.q("#authorize-usb-loader").onclick = () => this.q("#usb-loader-consent").showModal();
+    this.q("#cancel-usb-loader-consent").onclick = () => this.q("#usb-loader-consent").close();
+    this.q("#confirm-usb-loader-consent").onclick = () => {
+      this.q("#usb-loader-consent").close();
+      void this.checkControllerUSB(true, true);
+    };
     this.q("#use-usb").onclick = () => this.showSetupStep("bluetooth");
     this.q("#lab-controller").onchange = () => this.renderSetupController();
     this.q("#import-lab-controller").onclick = () => this.importLabController();
@@ -1327,7 +1333,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.q("#remove-rp-status").textContent="";
     this.q("#remove-rp-dialog").showModal();
   }
-  async checkControllerUSB(manual=false){
+  async checkControllerUSB(manual=false,allowTemporaryCleanup=false){
     const kind=this.equipmentStored?.controller_type;
     if(!this.setupActive||this.setupStep!=="controller"||this.q("#controller-usb").hidden||
        !this.ha?.user?.is_admin||this.usbChecking||document.hidden||(!manual&&this.usbAttempted))return;
@@ -1347,15 +1353,20 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       if(detected&&kind==="dualshock4"){
         this.usbAttempted=true;
         button.disabled=true;
-        status.textContent="Leyendo los datos del DualShock 4…";
+        status.textContent=this.equipmentStored?.has_jailbreak===true?
+          "Leyendo el mando por USB y buscando su registro Bluetooth en la PS5…":
+          "Leyendo los datos del DualShock 4 por USB…";
         const prepared=this.serviceResult(await this.ha.callService("ps5_connect","prepare_controller_usb",
-          {entry_id:this.cfg.entry},undefined,true,true));
+          {entry_id:this.cfg.entry,allow_temporary_cleanup:allowTemporaryCleanup},undefined,true,true));
         if(!prepared?.prepared||!prepared.profile?.name||prepared.profile.type!==kind)throw new Error();
+        if(this.equipmentStored?.has_jailbreak===true&&!prepared.profile.has_record)
+          throw new Error("USB: La PS5 no devolvió el registro Bluetooth del mando.");
         if(this.equipmentStored?.controller_type!==kind)return;
         this.usbController=prepared.profile.name;
         this.controllerProfiles=[...(this.controllerProfiles||[]).filter(row=>row.name!==this.usbController),
           prepared.profile];
         this.usbAttempted=false;
+        this.q("#authorize-usb-loader").hidden=true;
         this.renderControllerProfiles();
         if(this.setupActive&&this.setupStep==="controller")
           this.showSetupStep("bluetooth");
@@ -1368,9 +1379,15 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         "Esperando el "+model+"…";
     }catch(error){
       detected=false;
-      message=error?.message?.startsWith("USB: ")?error.message.slice(5):
-        this.usbAttempted?"No se pudo guardar el mando. Comprueba la app PS5 Connect y reintenta la lectura.":
-        "No se puede consultar el USB de Home Assistant. Revisa la conexión y vuelve a intentarlo.";
+      if(error?.message?.includes("USB_TEMPORARY_LOADER_APPROVAL_REQUIRED")){
+        this.q("#authorize-usb-loader").hidden=false;
+        message="La PS5 necesita elfldr para leer la identidad Bluetooth. Puedes autorizar que Payload Manager cargue una copia temporal y la elimine al terminar.";
+      }else{
+        this.q("#authorize-usb-loader").hidden=true;
+        message=error?.message?.startsWith("USB: ")?error.message.slice(5):
+          this.usbAttempted?"No se pudo guardar el mando. Comprueba la app PS5 Connect y reintenta la lectura.":
+          "No se puede consultar el USB de Home Assistant. Revisa la conexión y vuelve a intentarlo.";
+      }
     }finally{
       this.usbChecking=false;
       if(button.disabled)button.disabled=false;
@@ -1435,14 +1452,15 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     emptyNote.hidden=rows.length>0||!bluetoothStage;
     emptyNote.textContent=this.controllerProfilesAvailable===false?
       "No se pudieron cargar las identidades. Pulsa Actualizar datos y vuelve a intentarlo.":
-      usbIdentity?"La identidad «"+usbIdentity.name+"» se extrajo por USB, pero falta la clave de enlace Bluetooth que guarda la PS5. El cable no permite leer esa clave; importa una identidad completa con su registro de enlace para verificarla.":
+      usbIdentity?"USB identificó «"+usbIdentity.name+"». La clave de enlace está en el registro Bluetooth de la PS5 y se lee con el loader del jailbreak activo; si no usas jailbreak, importa una identidad Bluetooth completa.":
       "No hay una identidad Bluetooth guardada para este mando. Regístrala en PS5 Connect o impórtala aquí y vuelve a cargar los datos; el alta no se completará hasta verificarla.";
     if(usb){
       const model=kind==="dualsense"?"DualSense":"DualShock 4";
       this.q("#usb-instructions").textContent="Conecta tu "+model+
-        ", ya emparejado con la PS5, al equipo donde corre Home Assistant con un cable USB de datos.";
+        ", ya emparejado con la PS5, al equipo donde corre Home Assistant con un cable USB de datos. Mantén el cable conectado hasta que el alta termine de leer su identidad Bluetooth.";
       if(this.usbKind!==kind){
         this.usbAttempted=false;
+        this.q("#authorize-usb-loader").hidden=true;
         this.q("#usb-status").textContent="Buscando el "+model+"…";
         this.q("#retry-usb").hidden=false;
         this.q("#usb-instructions").hidden=false;

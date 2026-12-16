@@ -70,6 +70,130 @@ class ControllerArchiveTests(unittest.TestCase):
                 controllers.prepare_usb_controller(Path("/data/controllers"))
             save.assert_not_called()
 
+
+    def test_usb_preparation_reads_the_ps5_record_when_jailbreak_is_selected(self):
+        from ps5ctl import loader
+        from ps5ctl.bt import ds4_usb, keyread, records
+
+        root = Path("/data/controllers")
+        info = {"address": "AA:BB:CC:DD:EE:FF", "paired_host": "11:22:33:44:55:66"}
+        ready = {"name": "ds4-usb", "type": "dualshock4", "format": "ps5ctl",
+                 "has_record": True}
+        with (mock.patch.object(ds4_usb, "read", return_value=(info, {1: b"features"})),
+              mock.patch.object(controllers.Path, "is_symlink", return_value=False),
+              mock.patch.object(controllers.Path, "exists", return_value=False),
+              mock.patch.object(controllers, "list_controller_profiles",
+                                side_effect=[[], [ready]]),
+              mock.patch.object(records, "save_identity"),
+              mock.patch.object(records, "check_identity", return_value=(info, None)),
+              mock.patch.object(loader, "ensure", return_value={"loader": "already_running"}) as ensure,
+              mock.patch.object(keyread, "refresh", return_value={"changed": False}) as read_key):
+            result = controllers.prepare_usb_controller(
+                root, console_ip="192.168.1.50", has_jailbreak=True,
+                allow_temporary_cleanup=False)
+
+        ensure.assert_called_once_with("192.168.1.50", 9021,
+                                       allow_temporary_cleanup=False, on_event=None)
+        read_key.assert_called_once_with(root.parent, "ds4-usb", "192.168.1.50", 9021, 9055)
+        self.assertTrue(result["prepared"])
+        self.assertTrue(result["profile"]["has_record"])
+        self.assertNotIn(info["address"], json.dumps(result))
+        self.assertNotIn(info["paired_host"], json.dumps(result))
+
+    def test_usb_preparation_does_not_read_a_ps5_key_without_jailbreak(self):
+        from ps5ctl import loader
+        from ps5ctl.bt import ds4_usb, keyread, records
+
+        root = Path("/data/controllers")
+        info = {"address": "AA:BB:CC:DD:EE:FF", "paired_host": "11:22:33:44:55:66"}
+        with (mock.patch.object(ds4_usb, "read", return_value=(info, {})),
+              mock.patch.object(controllers.Path, "is_symlink", return_value=False),
+              mock.patch.object(controllers.Path, "exists", return_value=False),
+              mock.patch.object(controllers, "list_controller_profiles", return_value=[]),
+              mock.patch.object(records, "save_identity"),
+              mock.patch.object(records, "check_identity", return_value=(info, None)),
+              mock.patch.object(loader, "ensure") as ensure,
+              mock.patch.object(keyread, "refresh") as read_key):
+            result = controllers.prepare_usb_controller(root, has_jailbreak=False)
+
+        ensure.assert_not_called()
+        read_key.assert_not_called()
+        self.assertFalse(result["profile"]["has_record"])
+
+    def test_usb_preparation_refuses_to_replace_loader_without_cleanup_authorization(self):
+        from ps5ctl import loader
+        from ps5ctl.bt import ds4_usb, keyread, records
+
+        root = Path("/data/controllers")
+        info = {"address": "AA:BB:CC:DD:EE:FF", "paired_host": "11:22:33:44:55:66"}
+        with (mock.patch.object(ds4_usb, "read", return_value=(info, {})),
+              mock.patch.object(controllers.Path, "is_symlink", return_value=False),
+              mock.patch.object(controllers.Path, "exists", return_value=False),
+              mock.patch.object(controllers, "list_controller_profiles", return_value=[]),
+              mock.patch.object(records, "save_identity"),
+              mock.patch.object(records, "check_identity", return_value=(info, None)),
+              mock.patch.object(loader, "ensure", side_effect=loader.LoaderError(
+                  "no bootstrap loader on :9020; Payload Manager needs approval")) as ensure,
+              mock.patch.object(keyread, "refresh") as read_key):
+            with self.assertRaisesRegex(controllers.ControllerProfilesError,
+                                        "loader_manager_confirmation_required"):
+                controllers.prepare_usb_controller(
+                    root, console_ip="192.168.1.50", has_jailbreak=True,
+                    allow_temporary_cleanup=False)
+
+        ensure.assert_called_once_with("192.168.1.50", 9021,
+                                       allow_temporary_cleanup=False, on_event=None)
+        read_key.assert_not_called()
+
+    def test_bundled_key_reader_uses_a_nonce_and_target_specific_request(self):
+        from ps5ctl.bt import keyread
+
+        request = keyread.stamped(keyread.probe_elf(), "a" * 32,
+                                  "aa:bb:cc:dd:ee:ff", 9055)
+        self.assertIn(b"PS5CTL_REQ:" + b"a" * 32 + b":AABBCCDDEEFF:09055", request)
+        self.assertEqual(request.count(b"PS5CTL_REQ:"), 1)
+
+    def test_bundled_elfldr_passes_its_embedded_sha256_check(self):
+        from ps5ctl import loader
+
+        self.assertTrue(loader.image().startswith(b"\x7fELF"))
+
+    def test_loader_does_not_use_payload_manager_without_explicit_authorization(self):
+        from ps5ctl import loader
+
+        with (mock.patch.object(loader, "probe", return_value="absent"),
+              mock.patch.object(loader, "_send_bootstrap", side_effect=ConnectionRefusedError),
+              mock.patch.object(loader, "_send_manager") as manager):
+            with self.assertRaisesRegex(loader.LoaderError, "needs approval"):
+                loader.ensure("192.168.1.50", allow_temporary_cleanup=False)
+        manager.assert_not_called()
+
+    def test_prepare_usb_api_passes_jailbreak_and_requires_explicit_manager_cleanup(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        url = f"http://127.0.0.1:{httpd.server_port}/api/controllers/usb/prepare"
+        request = Request(url, data=json.dumps({
+            "console_ip": "192.168.1.50", "has_jailbreak": True,
+            "allow_temporary_cleanup": False,
+        }).encode(), headers={"Content-Type": "application/json"})
+        try:
+            with (mock.patch.object(server, "configured_ip", return_value="192.168.1.50"),
+                  mock.patch.object(server, "prepare_usb_controller", return_value={
+                      "prepared": True, "profile": {"name": "ds4-usb", "type": "dualshock4",
+                          "format": "ps5ctl", "has_record": True}}) as prepare):
+                with urlopen(request, timeout=3) as response:
+                    result = json.load(response)
+            self.assertTrue(result["profile"]["has_record"])
+            prepare.assert_called_once_with(
+                server.CONTROLLER_DATA, console_ip="192.168.1.50", has_jailbreak=True,
+                allow_temporary_cleanup=False)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
     def test_lists_native_ps5ctl_identity_without_secret_fields(self):
         root = Path("/data/controllers")
         folder = root / "ds4"

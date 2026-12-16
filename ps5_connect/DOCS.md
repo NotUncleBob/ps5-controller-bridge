@@ -1,6 +1,6 @@
 # PS5 Connect app: estado y descubrimiento
 
-Versión de desarrollo 0.3.24. Esta app ofrece estado DDP, perfiles de Uso a distancia, comprobación de una sesión guardada sin pulsar botones, escaneo gradual de títulos, encendido y pulsaciones breves mediante una identidad Bluetooth ya guardada. En el mando en vivo, el adaptador recupera su dirección original tras tres segundos sin pulsaciones o veinte segundos desde la primera pulsación; la siguiente pulsación inicia otro ciclo. Las operaciones de radio conservan un bloqueo común y restauran el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. La integración de Home Assistant envía únicamente el ELF oficial de PS5Upload tras la confirmación de que la consola ya está liberada y vuelve a comprobar su ausencia antes de enviarlo.
+Versión de desarrollo 0.3.25. Esta app ofrece estado DDP, perfiles de Uso a distancia, comprobación de una sesión guardada sin pulsar botones, escaneo gradual de títulos, encendido y pulsaciones breves mediante una identidad Bluetooth ya guardada. En el mando en vivo, el adaptador recupera su dirección original tras tres segundos sin pulsaciones o veinte segundos desde la primera pulsación; la siguiente pulsación inicia otro ciclo. Las operaciones de radio conservan un bloqueo común y restauran el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. Durante el alta, la app lee por USB el identificador DS4 y, con jailbreak seleccionado, extrae de la PS5 el registro Bluetooth correspondiente mediante el probe de solo lectura.
 
 ## Configuración
 
@@ -29,9 +29,11 @@ La integración `custom_components/ps5_connect` usa esta API local para el estad
 
 ## Preparar un DualShock 4
 
-Conecta un único DualShock 4 emparejado con tu consola al equipo de Home Assistant con un cable USB de datos. El paso Mando inicia la lectura automáticamente. Si falla, revisa el cable y pulsa Reintentar. Una vez guardado el perfil puedes desconectar el mando. El asistente recuerda este paso y reutiliza el mismo perfil al volver a leer el mando.
+Conecta un único DualShock 4 emparejado con tu consola al equipo de Home Assistant con un cable USB de datos. El paso Mando lee el identificador USB y, si elegiste jailbreak, busca el registro Bluetooth del mismo mando en la PS5. La app inicia elfldr por la ruta de bootstrap cuando hace falta y envía un probe de solo lectura. Mantén el mando conectado hasta que esta lectura termine; después puedes desconectarlo y apagar el mando físico para verificar Bluetooth.
 
-Si solo se ha guardado el mando por USB, el asistente muestra la confirmación en Enchufe y conserva el mando elegido. El encendido desde apagado queda pendiente. Si hay un registro Bluetooth compatible, el asistente permite verificarlo. Apaga el mando físico antes de confirmar la verificación.
+Si elfldr no puede iniciarse por bootstrap, el asistente ofrece Payload Manager con una confirmación explícita. Al aceptarla, la app carga elfldr v0.28 en una carpeta temporal, la elimina y comprueba que ya no esté allí. El probe devuelve solo el registro del mando elegido; no escribe en el registro Bluetooth de la PS5. Si elegiste no usar jailbreak, la lectura por USB prepara el identificador y debes importar una identidad completa para poder verificar Bluetooth.
+
+El asistente no avanza de la conexión USB cuando falta el registro Bluetooth requerido para la ruta con jailbreak. Si falla la lectura, deja el mando conectado, corrige el estado de la consola o el loader y pulsa Reintentar.
 
 La app monta la configuración de Home Assistant en `/homeassistant` con acceso de solo lectura, según la [configuración oficial de carpetas para Apps](https://contributors.home-assistant.io/apps/reference/configuration/). Si existe una identidad anterior en `/homeassistant/ps5-bt-lab/mandos/<nombre>`, el asistente puede importarla a `/data/controllers` al pulsar **Importar identidad anterior**. Valida el modelo, los reportes y el registro de consola antes de publicar la copia; nunca reemplaza una identidad con el mismo nombre ni modifica el origen. Después requiere la verificación Bluetooth habitual.
 

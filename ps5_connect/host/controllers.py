@@ -29,13 +29,18 @@ class ControllerProfilesError(ValueError):
     """Controller profile storage is not safe to inspect."""
 
 
-def prepare_usb_controller(root: Path) -> dict:
-    """Read one DS4, retaining previously saved profiles and their pairing state."""
+def prepare_usb_controller(root: Path, *, console_ip: str | None = None,
+                           has_jailbreak: bool = False,
+                           allow_temporary_cleanup: bool = False) -> dict:
+    """Read a DS4 over USB, then fetch its PS5 Bluetooth record when possible."""
     from ps5ctl.bt import ds4_usb
     from ps5ctl.bt.records import check_identity, save_identity
 
+    root = Path(root)
     if root.name != "controllers" or root.is_symlink():
         raise ControllerProfilesError("Invalid controller storage")
+    if type(has_jailbreak) is not bool or type(allow_temporary_cleanup) is not bool:
+        raise ControllerProfilesError("Invalid controller setup options")
     with _lock:
         try:
             info, features = ds4_usb.read()
@@ -43,6 +48,7 @@ def prepare_usb_controller(root: Path) -> dict:
             raise ControllerProfilesError("usb_read_failed") from exc
         if not info.get("paired_host"):
             raise ControllerProfilesError("usb_not_paired")
+        profile = None
         for row in list_controller_profiles(root):
             if row["type"] != "dualshock4" or row["format"] != "ps5ctl":
                 continue
@@ -55,17 +61,46 @@ def prepare_usb_controller(root: Path) -> dict:
                 continue
             if (existing.get("address") == info["address"]
                     and existing.get("paired_host") == info["paired_host"]):
-                return {"prepared": True, "profile": row}
-        # The lab importer may still need its original name later.
-        name = "ds4-usb"
-        suffix = 1
-        while (root / name).exists() or (root / name).is_symlink():
-            suffix += 1
-            name = f"ds4-usb-{suffix}"
-        save_identity(root.parent, name, info, features, replace=False)
-        check_identity(root / name, need_record=False)
-        return {"prepared": True, "profile": {"name": name, "type": "dualshock4",
-                "format": "ps5ctl", "has_record": False}}
+                profile = row
+                break
+        if profile is None:
+            # The lab importer may still need its original name later.
+            name = "ds4-usb"
+            suffix = 1
+            while (root / name).exists() or (root / name).is_symlink():
+                suffix += 1
+                name = f"ds4-usb-{suffix}"
+            save_identity(root.parent, name, info, features, replace=False)
+            check_identity(root / name, need_record=False)
+            profile = {"name": name, "type": "dualshock4", "format": "ps5ctl",
+                       "has_record": False}
+
+        if not has_jailbreak or profile["has_record"]:
+            return {"prepared": True, "profile": profile}
+        if not isinstance(console_ip, str) or not console_ip:
+            raise ControllerProfilesError("console_ip_required")
+
+        from ps5ctl import loader
+        from ps5ctl.bt import keyread
+        try:
+            loader.ensure(console_ip, 9021,
+                          allow_temporary_cleanup=allow_temporary_cleanup, on_event=None)
+            keyread.refresh(root.parent, profile["name"], console_ip, 9021, 9055)
+        except loader.LoaderError as exc:
+            code = ("loader_manager_confirmation_required"
+                    if "needs approval" in str(exc) else "loader_unavailable")
+            raise ControllerProfilesError(code) from exc
+        except keyread.KeyReadError as exc:
+            code = "console_pairing_missing" if "no pairing" in str(exc) else "bluetooth_key_read_failed"
+            raise ControllerProfilesError(code) from exc
+        except (OSError, ValueError) as exc:
+            raise ControllerProfilesError("bluetooth_key_read_failed") from exc
+
+        verified = next((row for row in list_controller_profiles(root)
+                         if row["name"] == profile["name"] and row["has_record"]), None)
+        if verified is None:
+            raise ControllerProfilesError("bluetooth_key_read_failed")
+        return {"prepared": True, "profile": verified}
 
 
 def list_controller_profiles(root: Path) -> list[dict]:

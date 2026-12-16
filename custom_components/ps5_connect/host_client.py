@@ -53,6 +53,14 @@ def _request(path: str, payload: dict | None = None, *, timeout: int = 8) -> dic
                     reason = None
                 if reason == "usb_not_paired":
                     raise HostError("USB: Empareja primero el DualShock 4 con la PS5 y vuelve a conectarlo aquí.") from exc
+                if reason == "loader_manager_confirmation_required":
+                    raise HostError("USB_TEMPORARY_LOADER_APPROVAL_REQUIRED") from exc
+                if reason == "loader_unavailable":
+                    raise HostError("USB: No se encontró el loader de la PS5. Comprueba que esté liberada y vuelve a intentarlo.") from exc
+                if reason == "console_pairing_missing":
+                    raise HostError("USB: La PS5 no tiene un registro Bluetooth para este mando. Empareja el mando con la consola y vuelve a intentarlo.") from exc
+                if reason == "bluetooth_key_read_failed":
+                    raise HostError("USB: Se leyó el mando, pero no se pudo obtener su registro Bluetooth desde la PS5. Comprueba la conexión y vuelve a intentarlo.") from exc
                 raise HostError("USB: No se pudo leer el DualShock 4. Revisa el cable de datos y vuelve a intentarlo.") from exc
             if path == "/api/rp/verify":
                 try:
@@ -134,9 +142,15 @@ def open_scanned_title(console_ip: str, profile: str, title_id: str,
     return {"confirmed": True, "title_id": title_id}
 
 
-def prepare_controller_usb(console: str) -> dict:
+def prepare_controller_usb(console: str, has_jailbreak: bool = False,
+                           allow_temporary_cleanup: bool = False) -> dict:
+    if type(has_jailbreak) is not bool or type(allow_temporary_cleanup) is not bool:
+        raise HostError("USB: Las opciones de preparación del mando no son válidas.")
     console_ip, _ = address(console)
-    result = _request("/api/controllers/usb/prepare", {"console_ip": console_ip}, timeout=20)
+    result = _request("/api/controllers/usb/prepare", {
+        "console_ip": console_ip, "has_jailbreak": has_jailbreak,
+        "allow_temporary_cleanup": allow_temporary_cleanup,
+    }, timeout=55)
     row = result.get("profile")
     if (result.get("prepared") is not True or not isinstance(row, dict)
             or not isinstance(row.get("name"), str)
@@ -144,6 +158,8 @@ def prepare_controller_usb(console: str) -> dict:
             or row.get("type") != "dualshock4" or row.get("format") != "ps5ctl"
             or type(row.get("has_record")) is not bool):
         raise HostError("USB: No se pudo comprobar el mando guardado.")
+    if has_jailbreak and not row["has_record"]:
+        raise HostError("USB: Se leyó el mando, pero no se obtuvo su registro Bluetooth de la PS5.")
     return {"prepared": True, "profile": {k: row[k] for k in ("name", "type", "format", "has_record")}}
 
 

@@ -484,7 +484,7 @@ test("USB step waits for the configured model and preserves saved Bluetooth veri
   panel.ha.callService = async (_, service) => {
     loads.push(service);
     if (service === "prepare_controller_usb") return {response: {prepared: true, profile: {
-      name: "ds4-usb", type: "dualshock4", has_record: false, format: "ps5ctl"}}};
+      name: "ds4-usb", type: "dualshock4", has_record: true, format: "ps5ctl"}}};
     return {response: {available: true, models}};
   };
   panel.renderSetupController();
@@ -509,7 +509,8 @@ test("USB step waits for the configured model and preserves saved Bluetooth veri
   models = ["dualshock4"];
   await panel.checkControllerUSB();
   assert.equal(panel.setupStep, "bluetooth");
-  assert.equal(panel.usbPrepared(), true);
+  assert.equal(panel.usbPrepared(), false);
+  assert.equal(panel.hasDS4Record(), true);
   assert.equal(panel.controllerStepReady(), false);
   assert.equal(panel.controllerComplete(), false);
   assert.equal(panel.equipmentStored.controller_type, "dualshock4");
@@ -517,7 +518,8 @@ test("USB step waits for the configured model and preserves saved Bluetooth veri
   panel.setupStep = "controller";
   panel.renderSetupController();
   assert.equal(panel.q("#controller-usb").hidden, true);
-  assert.equal(panel.q("#usb-completed").hidden, false);
+  assert.equal(panel.q("#controller-saved").hidden, false);
+  assert.equal(panel.q("#usb-completed").hidden, true);
   assert.equal(panel.controllerComplete(), false);
   panel.controllerProfiles = [{name: "pad", type: "dualshock4", has_record: true, format: "bridge"}];
   assert.equal(panel.controllerStepReady(), false);
@@ -528,6 +530,59 @@ test("USB step waits for the configured model and preserves saved Bluetooth veri
   assert.equal(panel.q("#controller-saved").hidden, false);
   assert.equal(panel.q("#controller-usb").hidden, true);
   assert.deepEqual(loads, [...Array(4).fill("controller_usb_status"), "prepare_controller_usb"]);
+});
+
+test("USB onboarding stays on the USB step when the PS5 Bluetooth record cannot be read", async () => {
+  global.document = {createElement: () => ({}), hidden: false};
+  const panel = wizard();
+  panel.setupActive = true;
+  panel.setupStep = "controller";
+  panel.equipmentStored.controller_type = "dualshock4";
+  const calls = [];
+  panel.ha.callService = async (_, service) => {
+    calls.push(service);
+    if (service === "controller_usb_status")
+      return {response: {available: true, models: ["dualshock4"]}};
+    throw new Error("USB: No se pudo leer el registro Bluetooth de la PS5. Comprueba que esté liberada y vuelve a intentarlo.");
+  };
+
+  await panel.checkControllerUSB();
+
+  assert.deepEqual(calls, ["controller_usb_status", "prepare_controller_usb"]);
+  assert.equal(panel.setupStep, "controller");
+  assert.match(panel.q("#usb-status").textContent, /registro Bluetooth de la PS5/);
+  assert.equal(panel.q("#retry-usb").hidden, false);
+  assert.equal(panel.q("#retry-usb").disabled, false);
+});
+
+test("Payload Manager loading needs an explicit confirmation before retrying USB identity extraction", async () => {
+  global.document = {createElement: () => ({}), hidden: false};
+  const panel = wizard();
+  panel.setupActive = true;
+  panel.setupStep = "controller";
+  panel.equipmentStored.controller_type = "dualshock4";
+  panel.renderControllerProfiles = () => {};
+  const attempts = [];
+  panel.ha.callService = async (_, service, data) => {
+    if (service === "controller_usb_status")
+      return {response: {available: true, models: ["dualshock4"]}};
+    attempts.push(data.allow_temporary_cleanup);
+    if (!data.allow_temporary_cleanup)
+      throw new Error("USB_TEMPORARY_LOADER_APPROVAL_REQUIRED");
+    return {response: {prepared: true, profile: {
+      name: "ds4-usb", type: "dualshock4", has_record: true, format: "ps5ctl"}}};
+  };
+
+  await panel.checkControllerUSB();
+  assert.equal(panel.setupStep, "controller");
+  assert.match(panel.q("#usb-status").textContent, /Payload Manager/);
+  assert.equal(panel.q("#authorize-usb-loader").hidden, false);
+  assert.deepEqual(attempts, [false]);
+
+  await panel.checkControllerUSB(true, true);
+  assert.deepEqual(attempts, [false, true]);
+  assert.equal(panel.setupStep, "bluetooth");
+  assert.equal(panel.q("#authorize-usb-loader").hidden, true);
 });
 
 test("saved USB pad resumes at Bluetooth verification before switch and requires a matching profile", () => {

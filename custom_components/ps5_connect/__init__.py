@@ -354,9 +354,15 @@ async def _async_register_services(hass):
         if name == "prepare_controller_usb":
             if entry.options.get("setup_controller_type") != "dualshock4":
                 raise HomeAssistantError("USB: Elige DualShock 4 en Equipamiento.")
+            allow_temporary_cleanup = call.data.get("allow_temporary_cleanup", False)
+            if type(allow_temporary_cleanup) is not bool:
+                raise HomeAssistantError("USB: La autorización del loader no es válida.")
+            has_jailbreak = entry.options.get("setup_has_jailbreak") is True
             try:
                 await hass.async_add_executor_job(require_host_console, entry.data["console"])
-                result = await hass.async_add_executor_job(prepare_controller_usb, entry.data["console"])
+                result = await hass.async_add_executor_job(
+                    prepare_controller_usb, entry.data["console"], has_jailbreak,
+                    allow_temporary_cleanup)
             except HostError as exc:
                 raise HomeAssistantError(str(exc)) from exc
             if entry.options.get("setup_controller_type") == "dualshock4":
@@ -954,6 +960,8 @@ async def _async_register_services(hass):
             fields[vol.Required("has_jailbreak")] = bool
             fields[vol.Required("controller_type")] = vol.In(
                 ["dualshock4", "dualsense", "existing"])
+        elif name == "prepare_controller_usb":
+            fields[vol.Optional("allow_temporary_cleanup", default=False)] = bool
         elif name == "start_ps5upload":
             fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
         elif name == "start_slow_scan":
