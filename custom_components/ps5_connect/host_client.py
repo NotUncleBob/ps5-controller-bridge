@@ -214,7 +214,7 @@ def start_bluetooth(console_ip: str, name: str, profile: str,
                     title: str | None, language: str = "eng") -> dict:
     result = _request("/api/bt/start", {
         "console_ip": console_ip, "name": name, "profile": profile,
-        "title": title, "language": language,
+        "title": title, "category": "app", "language": language,
     }, timeout=540)
     if (result.get("on") is not True or result.get("controller") != name
             or result.get("source") not in ("already_on", "bluetooth_wake")

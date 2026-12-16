@@ -108,6 +108,14 @@ def validate_switch_choice(
     return switch_entity_id
 
 
+def external_switch_ids(entities) -> list[str]:
+    """List switch entities owned outside PS5 Connect, even if an old entry remains."""
+    return sorted({entity.entity_id for entity in entities
+                   if isinstance(getattr(entity, "entity_id", None), str)
+                   and entity.entity_id.startswith("switch.")
+                   and getattr(entity, "platform", None) != "ps5_connect"})
+
+
 def validate_title_choice(title_id: str, titles: list[dict]) -> str:
     """Accept one installed application from the current complete catalog."""
     if not isinstance(title_id, str) or not title_id or title_id == "PSUP00001":

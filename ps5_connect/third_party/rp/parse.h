@@ -18,7 +18,7 @@ enum {
 enum { RP_TOUCH_NONE, RP_TOUCH_LEFT, RP_TOUCH_CENTER, RP_TOUCH_RIGHT };
 
 typedef enum { ACT_PRESS, ACT_SLEEP, ACT_SCREENSHOT, ACT_OCR, ACT_HOME, ACT_GOTO, ACT_SCAN } ActKind;
-enum { RP_CAT_GAME = 1, RP_CAT_MEDIA = 2 };
+enum { RP_CAT_GAME = 1, RP_CAT_MEDIA = 2, RP_CAT_AUTO = 3 };
 
 typedef struct {
   ActKind kind;

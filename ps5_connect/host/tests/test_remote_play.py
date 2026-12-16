@@ -62,6 +62,15 @@ class RemotePlayTests(unittest.TestCase):
             with self.assertRaisesRegex(remote_play.RemotePlayError, "not confirmed"):
                 client.verify_session("192.168.1.8", "user_7")
 
+    def test_open_title_accepts_application_mode_for_row_search(self):
+        client = remote_play.RemotePlay(Path("/nonexistent/ps5-connect-test"))
+        with mock.patch.object(client, "_control", return_value={"confirmed": True}) as control:
+            result = client.open_title("192.168.1.8", "user_7", "YouTube", "spa",
+                                       category="app")
+        self.assertTrue(result["confirmed"])
+        control.assert_called_once_with("192.168.1.8", "user_7", "open", "YouTube", "spa",
+                                        category="app", index=None)
+
     def test_wake_packet_uses_decimal_credential_and_one_target(self):
         with mock.patch.object(ddp.socket, "socket") as socket:
             ddp.wake("192.168.1.8", 0x1234)

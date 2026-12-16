@@ -371,6 +371,10 @@ test("the plug picker prioritizes connected console switches and preserves the s
   const item = (id, name, state) => ({
     entity_id: "switch." + id, attributes: {friendly_name: name}, state
   });
+  panel.externalSwitchIds = [
+    "switch.display", "switch.ps5_slim", "switch.light", "switch.ps5_pro_plug",
+    "switch.play_station", "switch.console", "switch.room", "switch.tv"
+  ];
   panel.ha.states = {
     screen: item("display", "Display", "on"),
     offline: item("ps5_slim", "A PS5", "unavailable"),
@@ -379,6 +383,7 @@ test("the plug picker prioritizes connected console switches and preserves the s
     socket: item("play_station", "Toma", "on"),
     console: item("console", "Mi pLaYsTaTiOn", "off"),
     room: item("room", "Sala PLEY", "on"),
+    integration: item("bedroom_ps5_connect_power", "PS5 Connect PS5 power", "off"),
     tv: item("tv", "Sala Play", "on"),
     ignored: {entity_id: "light.ps5", state: "on"}
   };

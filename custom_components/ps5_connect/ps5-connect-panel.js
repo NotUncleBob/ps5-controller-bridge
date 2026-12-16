@@ -756,8 +756,11 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     return option;
   }
   renderSetupSwitches(force=false){
-    const rows=Object.values(this.ha?.states||{}).filter(item=>item.entity_id?.startsWith("switch."));
-    const signature=JSON.stringify(rows.map(item=>[item.entity_id,item.attributes?.friendly_name,item.state]));
+    const allowed=Array.isArray(this.externalSwitchIds)?new Set(this.externalSwitchIds):null;
+    const rows=Object.values(this.ha?.states||{}).filter(item=>item.entity_id?.startsWith("switch.")&&
+      (!allowed||allowed.has(item.entity_id)));
+    const signature=JSON.stringify([this.externalSwitchIds,rows.map(item=>
+      [item.entity_id,item.attributes?.friendly_name,item.state])]);
     if(!force&&signature===this.setupSwitchSignature)return;
     this.setupSwitchSignature=signature;
     const select=this.q("#setup-switch"),chosen=this.setupChoice?.switch_entity_id||"";
@@ -1658,6 +1661,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       const data={entry_id:this.cfg.entry};
       const stored=await this.ha.callService("ps5_connect","setup_status",data,undefined,true,true);
       const selection=this.serviceResult(stored);
+      this.externalSwitchIds=Array.isArray(selection?.external_switch_ids)?
+        selection.external_switch_ids.filter(id=>typeof id==="string"&&id.startsWith("switch.")):null;
       this.hostConnection=selection?.host_connection||"unavailable";
       this.remotePlayAvailable=selection?.remote_play_available===true;
       this.restWakeAvailable=selection?.rest_wake_available===true;

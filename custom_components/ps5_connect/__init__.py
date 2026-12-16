@@ -9,6 +9,7 @@ import voluptuous as vol
 from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.storage import Store
@@ -28,7 +29,7 @@ from .profiles import activate_user, generate_pin, prepare_user, profile_users, 
 from .package import async_install_package
 from .release_status import ReleaseStatus
 from .ps5upload_start import start_ps5upload
-from .setup import controller_usb_status, panel_ready, setup_status, validate_equipment, validate_setup, validate_switch_choice, validate_title_choice, validate_user_choice, verified_catalog_titles
+from .setup import controller_usb_status, external_switch_ids, panel_ready, setup_status, validate_equipment, validate_setup, validate_switch_choice, validate_title_choice, validate_user_choice, verified_catalog_titles
 from .setup_backup import attach_remote_play_backup, load_backup_bundle, reset_values, save_verified_backup
 from .slow_catalog import from_remote_play
 
@@ -576,6 +577,8 @@ async def _async_register_services(hass):
             if name == "users":
                 return await users_with_avatars(engine)
             if name == "setup_status":
+                available_switch_ids = external_switch_ids(
+                    er.async_entries_for_domain(er.async_get(hass), "switch"))
                 host_connection = "ready"
                 try:
                     host = await hass.async_add_executor_job(
@@ -632,7 +635,8 @@ async def _async_register_services(hass):
                         "controller_profiles_available": controller_available,
                         "lab_controller_profiles": lab_profiles,
                         "usb_controller": entry.options.get("setup_usb_controller"),
-                        "controller_profiles": controllers}
+                        "controller_profiles": controllers,
+                        "external_switch_ids": available_switch_ids}
             if name == "save_equipment":
                 try:
                     selected = validate_equipment(
@@ -655,10 +659,12 @@ async def _async_register_services(hass):
                     await coordinator.async_request_refresh()
                 return selected
             if name == "save_switch":
+                available_switch_ids = set(external_switch_ids(
+                    er.async_entries_for_domain(er.async_get(hass), "switch")))
                 try:
                     switch_entity_id = validate_switch_choice(
                         call.data.get("switch_entity_id", ""),
-                        lambda entity_id: getattr(
+                        lambda entity_id: entity_id in available_switch_ids and getattr(
                             hass.states.get(entity_id), "state", None) in ("on", "off"))
                 except ValueError as exc:
                     raise HomeAssistantError(str(exc)) from exc

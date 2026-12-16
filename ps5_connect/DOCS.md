@@ -1,6 +1,6 @@
 # PS5 Connect app: estado y descubrimiento
 
-Versión de desarrollo 0.3.25. Esta app ofrece estado DDP, perfiles de Uso a distancia, comprobación de una sesión guardada sin pulsar botones, escaneo gradual de títulos, encendido y pulsaciones breves mediante una identidad Bluetooth ya guardada. En el mando en vivo, el adaptador recupera su dirección original tras tres segundos sin pulsaciones o veinte segundos desde la primera pulsación; la siguiente pulsación inicia otro ciclo. Las operaciones de radio conservan un bloqueo común y restauran el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. Durante el alta, la app lee por USB el identificador DS4 y, con jailbreak seleccionado, extrae de la PS5 el registro Bluetooth correspondiente mediante el probe de solo lectura.
+Versión de desarrollo 0.3.26. Esta app ofrece estado DDP, perfiles de Uso a distancia, comprobación de una sesión guardada sin pulsar botones, escaneo gradual de títulos, encendido y pulsaciones breves mediante una identidad Bluetooth ya guardada. En el mando en vivo, el adaptador recupera su dirección original tras tres segundos sin pulsaciones o veinte segundos desde la primera pulsación; la siguiente pulsación inicia otro ciclo. Las operaciones de radio conservan un bloqueo común y restauran el adaptador al terminar. También permite archivar y restaurar identidades locales con respaldo privado. Durante el alta, la app lee por USB el identificador DS4 y, con jailbreak seleccionado, extrae de la PS5 el registro Bluetooth correspondiente mediante el probe de solo lectura.
 
 ## Configuración
 
@@ -19,7 +19,7 @@ La API local escucha solamente en 127.0.0.1:8724:
 - GET /api/rp/titles?profile=...
 - GET /api/rp/scan/status?profile=...
 
-La API privada también recibe solicitudes de registro, escaneo y activación de Uso a distancia, apertura de títulos confirmados por el escaneo, verificación y arranque Bluetooth, y archivo y restauración de identidades. La apertura coteja ID, nombre y posición con el catálogo guardado antes de enviar la orden. La acción de arranque espera una respuesta DDP, confirma Home o abre la aplicación elegida por Uso a distancia y puede descartar un aviso de recuperación tras un corte de luz. Esas operaciones se validan en el servicio; la interfaz no recibe claves.
+La API privada también recibe solicitudes de registro, escaneo y activación de Uso a distancia, apertura de títulos confirmados por el escaneo, verificación y arranque Bluetooth, y archivo y restauración de identidades. La apertura coteja ID, nombre y posición con el catálogo guardado antes de enviar la orden. La acción de arranque espera una respuesta DDP, confirma Home o abre la aplicación elegida por Uso a distancia. Para abrirla busca primero en la fila Multimedia con R1 y, si no aparece allí, en Juegos. También puede descartar un aviso de recuperación tras un corte de luz. Esas operaciones se validan en el servicio; la interfaz no recibe claves.
 
 La búsqueda usa una consulta DDP de difusión. La app usa `host_network` para recibir respuestas en la LAN; el puerto de ingress se obtiene mediante la API básica de la propia app. Para la sesión Bluetooth necesita `host_dbus`, `NET_ADMIN`, `NET_RAW` y acceso HCI a `hci0`. El runtime aplica un límite de sesiones y un watchdog para devolver el adaptador a BlueZ.
 

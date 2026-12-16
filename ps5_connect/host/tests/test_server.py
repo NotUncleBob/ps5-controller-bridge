@@ -530,6 +530,31 @@ class AppTests(unittest.TestCase):
             httpd.server_close()
             worker.join(timeout=3)
 
+    def test_bluetooth_start_opens_selected_application_in_app_mode(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        url = f"http://127.0.0.1:{httpd.server_port}/api/bt/start"
+        body = {"console_ip": "192.168.1.8", "name": "DS4.Main",
+                "profile": "user_7", "title": "YouTube", "category": "app",
+                "language": "spa"}
+        try:
+            with (mock.patch.object(server, "configured_ip", return_value="192.168.1.8"),
+                  mock.patch.object(server.BLUETOOTH_POWER, "start", return_value={
+                      "on": True, "source": "bluetooth_wake", "controller": "DS4.Main"}),
+                  mock.patch.object(server.RemotePlay, "open_title", return_value={
+                      "confirmed": True}) as opened):
+                with urlopen(Request(url, data=json.dumps(body).encode()), timeout=3) as response:
+                    result = json.load(response)
+            self.assertTrue(result["application_opened"])
+            opened.assert_called_once_with("192.168.1.8", "user_7", "YouTube", "spa",
+                                           category="app")
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
     def test_scanned_title_open_uses_saved_position_and_is_local_only(self):
         httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         httpd.ingress = False

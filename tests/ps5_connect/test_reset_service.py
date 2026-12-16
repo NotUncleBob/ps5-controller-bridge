@@ -39,11 +39,16 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
             return function(*args)
         self.hass = SimpleNamespace(config_entries=entries,
                                     async_add_executor_job=executor)
+        self.ns_er = SimpleNamespace(
+            async_get=Mock(return_value=object()),
+            async_entries_for_domain=Mock(return_value=[]),
+        )
         self.pairing_manager = SimpleNamespace(cancel=AsyncMock())
         host_error = type("HostError", (ValueError,), {})
         self.ns = {
             "hass": self.hass, "pairing_manager": self.pairing_manager,
             "DOMAIN": "ps5_connect", "HomeAssistantError": ValueError,
+            "er": self.ns_er, "external_switch_ids": Mock(return_value=[]),
             "HostError": host_error,
             "HostConsoleMismatch": type("HostConsoleMismatch", (host_error,), {}),
             "EngineError": type("EngineError", (Exception,), {}),

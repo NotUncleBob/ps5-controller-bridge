@@ -13,6 +13,14 @@ spec.loader.exec_module(setup)
 
 
 class SetupTests(unittest.TestCase):
+    def test_external_switch_inventory_excludes_ps5_connect_entities(self):
+        entities = [
+            type("Entity", (), {"entity_id": "switch.other_plug", "platform": "shelly"})(),
+            type("Entity", (), {"entity_id": "switch.ps5_connect_power", "platform": "ps5_connect"})(),
+            type("Entity", (), {"entity_id": "sensor.ps5_connect", "platform": "ps5_connect"})(),
+        ]
+        self.assertEqual(setup.external_switch_ids(entities), ["switch.other_plug"])
+
     def test_usb_hotplug_uses_product_ids_and_ignores_other_devices(self):
         def device(vendor, product):
             node = MagicMock()

@@ -263,8 +263,9 @@ static const char *const GOTO_WORDS[] = {"goto", "go", "select", "seleccionar", 
 static const char *const OPEN_WORDS[] = {"open", "abrir", "launch", "lanzar", "run", "ejecutar", "start", "play",
                                          "jugar", NULL};
 static const char *const GAME_WORDS[] = {"game", "games", "juego", "juegos", "g", NULL};
-static const char *const MEDIA_WORDS[] = {"media", "multimedia", "app", "apps", "aplicacion", "aplicaciones", "m",
-                                          NULL};
+static const char *const MEDIA_WORDS[] = {"media", "multimedia", "m", NULL};
+static const char *const APPLICATION_WORDS[] = {"app", "apps", "application", "applications", "aplicacion",
+                                                "aplicaciones", NULL};
 static const char *const SCAN_WORDS[] = {"scan", "escanear", "escaneo", "listar", NULL};
 
 static int ends_with_png(const char *s) {
@@ -373,12 +374,14 @@ int rp_parse(char **words, int n, Action *out, int max, char *err, size_t err_si
       continue;
     }
     if (is_word(w, HOME_WORDS)) { a->kind = ACT_HOME; count++; continue; }
-    // goto|open game|media TITLE: the title is one word on the command line (quote it) or in a script.
+    // goto|open game|media|app TITLE: app checks Multimedia first, then Juegos if absent.
     if ((is_word(w, GOTO_WORDS) || is_word(w, OPEN_WORDS)) && i + 1 < n &&
-        (is_word(words[i + 1], GAME_WORDS) || is_word(words[i + 1], MEDIA_WORDS))) {
+        (is_word(words[i + 1], GAME_WORDS) || is_word(words[i + 1], MEDIA_WORDS) ||
+         is_word(words[i + 1], APPLICATION_WORDS))) {
       a->kind = ACT_GOTO;
       a->open = is_word(w, OPEN_WORDS);
-      a->category = is_word(words[i + 1], GAME_WORDS) ? RP_CAT_GAME : RP_CAT_MEDIA;
+      a->category = is_word(words[i + 1], GAME_WORDS) ? RP_CAT_GAME :
+                    is_word(words[i + 1], MEDIA_WORDS) ? RP_CAT_MEDIA : RP_CAT_AUTO;
       if (i + 2 >= n || !words[i + 2][0]) {
         snprintf(err, err_size, "«%s %s» necesita el nombre del título, entre comillas si tiene espacios", w, words[i + 1]);
         return -1;

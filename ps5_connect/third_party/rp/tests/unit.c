@@ -136,6 +136,9 @@ int main(void) {
   n = parse_str("abrir multimedia VLC ps");
   CHECK("abrir multimedia, then a press", n == 2 && A[0].kind == ACT_GOTO && A[0].category == RP_CAT_MEDIA &&
                                               A[0].open && !strcmp(A[0].title, "VLC") && A[1].buttons == RP_PS);
+  n = parse_str("open app YouTube");
+  CHECK("open app searches media before games", n == 1 && A[0].kind == ACT_GOTO && A[0].category == RP_CAT_AUTO &&
+                                                   A[0].open && !strcmp(A[0].title, "YouTube"));
   n = parse_str("open juego");
   CHECK("open without a name fails", n == -1 && strstr(err, "nombre"));
   n = parse_str("start");

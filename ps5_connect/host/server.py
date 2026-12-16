@@ -274,11 +274,13 @@ class Handler(BaseHTTPRequestHandler):
                         profile = request.get("profile")
                         title = request.get("title")
                         language = request.get("language", "eng")
+                        category = request.get("category", "game")
                         client = RemotePlay(RP_DATA, RP_BINARY)
                         for attempt in range(3):
                             try:
                                 confirmation = (client.open_title(
-                                    request["console_ip"], profile, title, language)
+                                    request["console_ip"], profile, title, language,
+                                    category=category)
                                     if title is not None else client.confirm_home(
                                         request["console_ip"], profile, language))
                                 result.update(remote_play_confirmed=confirmation["confirmed"],

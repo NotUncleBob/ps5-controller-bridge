@@ -125,7 +125,7 @@ class RemotePlay:
                    index: int | None = None) -> dict:
         if not isinstance(title, str) or not 1 <= len(title.strip()) <= 120:
             raise RemotePlayError("Choose a saved title")
-        if category not in ("game", "media") or (index is not None and
+        if category not in ("game", "media", "app") or (index is not None and
                 (type(index) is not int or not 1 <= index <= 2000)):
             raise RemotePlayError("Invalid scanned title position")
         return self._control(console_ip, profile, "open", title.strip(), language,
