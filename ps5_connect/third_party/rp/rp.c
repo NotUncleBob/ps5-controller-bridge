@@ -1026,7 +1026,14 @@ int main(int argc, char **argv) {
     setenv("RP_COVERS", argv[i + 2], 1);
 #endif
     int category = !strcmp(argv[i + 3], "game") ? RP_CAT_GAME : RP_CAT_MEDIA;
-    printf("%d\n", picture_match(&im, col, top, category, atoi(argv[i + 4]), argv[i + 5]));
+    int matched = picture_match(&im, col, top, category, atoi(argv[i + 4]), argv[i + 5]);
+    printf("%d\n", matched);
+    if (matched && category == RP_CAT_MEDIA && youtube_title_name(argv[i + 5])) {
+      if (youtube_library_match_signature > 0)
+        fprintf(stderr, "firma alt%d\n", youtube_library_match_signature);
+      else
+        fprintf(stderr, "firma scan\n");
+    }
     frame_free(&im);
     return 0;
   }
@@ -1053,7 +1060,9 @@ int main(int argc, char **argv) {
   if (!strcmp(cmd, "_row_alt") && i + 2 < argc) {  // test: one alternate home-row image without a saved scan
     Image im;
     if (load_picture(argv[i + 1], &im)) return 1;
-    printf("%d\n", row_identify_alternate(&im, argv[i + 2]));
+    int signature = 0;
+    verbose = true;
+    printf("%d\n", row_identify_alternate(&im, argv[i + 2], &signature));
     frame_free(&im);
     return 0;
   }

@@ -1,4 +1,32 @@
 // Title opening orchestration; included by nav.inc and the offline navigation tests.
+static bool youtube_media_title(const Action *a) {
+  static const char want[] = "youtube";
+  if (a->category != RP_CAT_MEDIA || strlen(a->title) != sizeof(want) - 1) return false;
+  for (size_t i = 0; i < sizeof(want) - 1; i++) {
+    char c = a->title[i];
+    if (c >= 'A' && c <= 'Z') c = (char)(c + ('a' - 'A'));
+    if (c != want[i]) return false;
+  }
+  return true;
+}
+
+static void format_youtube_match(int where, int signature, bool image_match, char *out, size_t size) {
+  const char *route = where == 1 ? "fila" : "biblioteca";
+  const char *artwork = signature < 0 ? "ocr" : signature > 0 ? NULL : image_match ? "scan" : "ocr";
+  char alternate[16];
+  if (signature > 0) {
+    snprintf(alternate, sizeof(alternate), "alt%d", signature);
+    artwork = alternate;
+  }
+  snprintf(out, size, "PS5_CONNECT_MATCH route=%s signature=%s", route, artwork);
+}
+
+static void report_youtube_match(int where, int signature, bool image_match) {
+  char line[96];
+  format_youtube_match(where, signature, image_match, line, sizeof(line));
+  fprintf(stderr, "%s\n", line);
+}
+
 static int goto_title(const Action *a) {
   const Action requested = *a;
   Action target = requested;
@@ -7,6 +35,9 @@ static int goto_title(const Action *a) {
   int category_count = automatic ? 2 : 1;
   int where = 0;  // 1 row, 2 library
   bool by_picture = false;
+  bool unconfirmed_candidate = false;
+  youtube_row_match_signature = 0;
+  youtube_library_match_signature = 0;
   const char *dir = getenv("RP_COVERS");
   for (int attempt = 0; attempt < category_count && !where; attempt++) {
     target = requested;
@@ -29,33 +60,46 @@ static int goto_title(const Action *a) {
     // First the row by picture, before any OCR (the user's rule, 2026-11-11): the title asked for is often on it.
     int r = row_by_picture(a);
     if (r < 0) return -1;
+    if (r != RP_SEARCH_CONFIRMED && media_row_candidate_seen) unconfirmed_candidate = true;
     by_picture = r == 1;
     // A scan index says nothing about visibility or the current appearance of a home-row icon. If image matching
     // misses (or the target is off the visible part), reset/search the row by exact name before using the library.
     if (!by_picture) r = find_on_row(a);
     if (r < 0) return -1;
-    if (r == 1) where = 1;
+    if (r == RP_SEARCH_UNCONFIRMED) unconfirmed_candidate = true;
+    if (r == RP_SEARCH_CONFIRMED) where = 1;
     else if (a->index) {
       r = goto_library_place(a);
+      // A cover match at the cached position with a different visible name is evidence that the scan index may
+      // have shifted (for example, after installing or removing an app). Keep that evidence across live recovery.
+      if (r == RP_SEARCH_UNCONFIRMED) unconfirmed_candidate = true;
       if (r != 1 && !S.quit && !interrupted) {
         PLAN("el índice guardado no permitió confirmar «%s»: recuperar desde el inicio y buscar su identidad", a->title);
         if (home_and_tab(a->category)) return -1;
         r = find_in_library(a);
       }
       if (r < 0) return -1;
-      if (r == 1) where = 2;
+      if (r == RP_SEARCH_UNCONFIRMED) unconfirmed_candidate = true;
+      if (r == RP_SEARCH_CONFIRMED) where = 2;
     } else {
       r = find_in_library(a);
       if (r < 0) return -1;
-      if (r == 1) where = 2;
+      if (r == RP_SEARCH_UNCONFIRMED) unconfirmed_candidate = true;
+      if (r == RP_SEARCH_CONFIRMED) where = 2;
     }
-    if (!where && automatic && attempt + 1 < category_count)
+    if (!where && automatic && attempt + 1 < category_count && !unconfirmed_candidate)
       PLAN("no encontré «%s» en Multimedia; vuelvo al inicio y cambio a Juegos antes de buscarlo allí", a->title);
+    if (unconfirmed_candidate) break;
   }
   if (!where) {
     fprintf(stderr, "rp: no encontré «%s» en %s\n", a->title,
             a->category == RP_CAT_GAME ? "Juegos" : "Multimedia");
     return -1;
+  }
+  if (a->open && youtube_media_title(a)) {
+    int signature = where == 1 ? (by_picture ? youtube_row_match_signature : -1)
+                               : youtube_library_match_signature;
+    report_youtube_match(where, signature, where == 1 ? by_picture : signature >= 0);
   }
   printf("%s: «%s» seleccionado (%s)\n", a->open ? "abrir" : "ir", a->title, where == 1 ? "fila" : "biblioteca");
   if (!a->open) return 0;

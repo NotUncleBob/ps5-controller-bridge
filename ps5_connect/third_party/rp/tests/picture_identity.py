@@ -56,7 +56,7 @@ def run(binary, alternate_checks=True):
             tile(level).save(refs / f"media-{i:03d}.png")
 
         def match(col=1, image=None, name="YouTube", old_neighbors=False, alternate=None,
-                  reference=2, has_name=True):
+                  reference=2, has_name=True, verify_signature=None):
             screen = Image.new("RGB", (1920, 1080), "black")
             # New neighbors, deliberately unlike the old scan, and the target moved to any column.
             for c in range(5):
@@ -82,6 +82,8 @@ def run(binary, alternate_checks=True):
                                capture_output=True, text=True, timeout=10, env=env)
             if p.returncode:
                 raise RuntimeError(p.stderr)
+            if verify_signature is not None and f"firma alt{verify_signature}" not in p.stderr:
+                raise AssertionError(f"expected signature alt{verify_signature}, got: {p.stderr}")
             return int(p.stdout.strip())
 
         def library_decision(category, title, reference, visual, exact_name):
@@ -110,8 +112,18 @@ def run(binary, alternate_checks=True):
             legacy_296.save(refs / "media-002.png")
             cases.append(("saved Y2JB artwork remains a valid library match",
                           match(image=legacy_296, alternate=alternate), 1))
+            standard_296 = logo.resize((296, 296))
             cases.append(("alternate high-resolution YouTube logo",
-                          match(image=logo.resize((296, 296)), alternate=alternate), 1))
+                          match(image=standard_296, alternate=alternate), 1))
+            cases.append(("library identifies standard YouTube as the second signature",
+                          match(image=standard_296, alternate=alternate, verify_signature=2), 1))
+            # Make the saved scan differ so the result proves that the alternate signature itself won.
+            standard_296.save(target_ref)
+            cases.append(("library identifies the first Y2JB signature",
+                          match(image=legacy_296, alternate=alternate, verify_signature=1), 1))
+            legacy_296.save(target_ref)
+            cases.append(("library identifies the second standard YouTube signature",
+                          match(image=standard_296, alternate=alternate, verify_signature=2), 1))
             target_ref = refs / "media-002.sel.png"
             target_ref.write_bytes(b"unreadable selected reference")
             cases.append(("alternate logo works with an unreadable saved primary",
@@ -119,15 +131,29 @@ def run(binary, alternate_checks=True):
             cases.append(("Y2JB alternate works without a scan name or index",
                           match(image=legacy_296, alternate=alternate, reference=0, has_name=False), 1))
             cases.append(("YouTube alternate works without a scan name or index",
-                          match(image=logo.resize((296, 296)), alternate=alternate,
+                          match(image=standard_296, alternate=alternate,
                                 reference=0, has_name=False), 1))
             reversed_alternates = "\n".join((str(logo_path), str(legacy_path)))
+            invalid = folder / "invalid.png"
+            invalid.write_bytes(b"not an image")
+            skipped_first_alternate = "\n".join((str(invalid), str(legacy_path), str(logo_path)))
             cases.append(("reversed signature order still matches Y2JB without a scan",
                           match(image=legacy_296, alternate=reversed_alternates,
                                 reference=0, has_name=False), 1))
             cases.append(("reversed signature order still matches YouTube without a scan",
-                          match(image=logo.resize((296, 296)), alternate=reversed_alternates,
+                          match(image=standard_296, alternate=reversed_alternates,
                                 reference=0, has_name=False), 1))
+            cases.append(("unreadable first artwork keeps later library signature numbers",
+                          match(image=standard_296, alternate=skipped_first_alternate,
+                                reference=0, has_name=False, verify_signature=3), 1))
+            standard_296.save(target_ref)
+            cases.append(("library tracks Y2JB after reversing signature order",
+                          match(image=legacy_296, alternate=reversed_alternates,
+                                verify_signature=2), 1))
+            legacy_296.save(target_ref)
+            cases.append(("library tracks YouTube after reversing signature order",
+                          match(image=standard_296, alternate=reversed_alternates,
+                                verify_signature=1), 1))
             cases.append(("missing scan name cannot authorize an indexed alternate alone",
                           match(image=logo.resize((296, 296)), alternate=alternate,
                                 reference=2, has_name=False), -1))

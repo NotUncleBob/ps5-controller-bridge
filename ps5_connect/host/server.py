@@ -17,13 +17,13 @@ from urllib.parse import parse_qs, urlsplit
 import ddp
 from library_scan import SlowLibrary
 from lab_import import available as available_lab_profiles, import_profile as import_lab_profile
-from bluetooth_power import BluetoothPower
+from bluetooth_power import BluetoothPower, BluetoothPowerError
 from bluetooth_live import BluetoothLive, BluetoothLiveError
 from controllers import (ControllerProfilesError, archive_controller_profile, check_controller_backups,
                          list_controller_profiles, prepare_usb_controller, restore_controller_profile)
 from remote_play import RemotePlay, RemotePlayActionError, RemotePlayError
 
-VERSION = "0.3.29"
+VERSION = "0.3.38"
 NAVIGATION = Path(__file__).with_name("navigation.js").read_text(encoding="utf-8")
 NAVIGATION_HASH = base64.b64encode(hashlib.sha256(NAVIGATION.encode()).digest()).decode()
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
@@ -243,6 +243,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": False, "error": "not_found"}, 404)
             return
         try:
+            failure_stage = "request"
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 4096:
                 raise ValueError("Invalid request length")
@@ -269,6 +270,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Confirm that the physical controller is turned off")
                     result = BLUETOOTH_POWER.verify(request.get("name"))
                 else:
+                    failure_stage = "bluetooth_wake"
                     result = BLUETOOTH_POWER.start(request.get("console_ip"), request.get("name"))
                     if result.get("source") != "already_on":
                         profile = request.get("profile")
@@ -276,6 +278,7 @@ class Handler(BaseHTTPRequestHandler):
                         language = request.get("language", "eng")
                         category = request.get("category", "game")
                         client = RemotePlay(RP_DATA, RP_BINARY)
+                        failure_stage = "remote_play_open" if title is not None else "remote_play_home"
                         for attempt in range(3):
                             try:
                                 confirmation = (client.open_title(
@@ -365,10 +368,22 @@ class Handler(BaseHTTPRequestHandler):
                         request.get("console_ip"), request.get("profile"),
                         request.get("account_id_b64"), request.get("pin"),
                         request.get("passcode", ""))
+        except RemotePlayActionError as exc:
+            if route == "/api/bt/start":
+                LOGGER.warning("Bluetooth start failed stage=%s reason=%s", failure_stage, exc.code)
+            self.send_json({"ok": False, "error": str(exc)}, 400)
+            return
+        except BluetoothPowerError as exc:
+            if route == "/api/bt/start":
+                LOGGER.warning("Bluetooth start failed stage=%s reason=bluetooth_failed", failure_stage)
+            self.send_json({"ok": False, "error": str(exc)}, 400)
+            return
         except (RemotePlayError, ControllerProfilesError, BluetoothLiveError, ValueError) as exc:
             self.send_json({"ok": False, "error": str(exc)}, 400)
             return
         except OSError:
+            if route == "/api/bt/start":
+                LOGGER.warning("Bluetooth start failed stage=%s reason=local_io", failure_stage)
             self.send_json({"ok": False, "error": "Local profile storage is unavailable"}, 503)
             return
         self.send_json({"ok": True, **result})

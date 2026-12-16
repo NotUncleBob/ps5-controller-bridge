@@ -30,6 +30,7 @@ YOUTUBE_ICON_PATHS = (
     Path(__file__).resolve().parent / "assets" / "youtube.png",
 )
 MAX_ALT_COVER_SIZE = 4 * 1024 * 1024
+MATCH_TRACE = re.compile(r"^PS5_CONNECT_MATCH route=(fila|biblioteca) signature=(alt[1-8]|scan|ocr)$")
 
 
 def alternate_row_covers(title: str | None, category: str) -> list[str]:
@@ -51,6 +52,26 @@ def alternate_row_covers(title: str | None, category: str) -> list[str]:
         seen.add(digest)
         paths.append(str(path))
     return paths
+
+
+def youtube_match_trace(report: str, covers: list[str]) -> tuple[str, str] | None:
+    """Return the last validated YouTube route and the matched artwork label."""
+    match = None
+    for line in report.splitlines():
+        candidate = MATCH_TRACE.fullmatch(line.strip())
+        if candidate:
+            match = candidate.groups()
+    if match is None:
+        return None
+    route, signature = match
+    if signature.startswith("alt"):
+        index = int(signature[3:]) - 1
+        if index >= len(covers):
+            return None
+        artwork = Path(covers[index]).stem
+    else:
+        artwork = signature
+    return route, artwork
 
 
 def session_failure(report: str) -> str:
@@ -178,6 +199,7 @@ class RemotePlay:
         env = {"HOME": str(self.data), "RP_COVERS": str(covers),
                "RP_OCR_LANG": language, "LANG": "C.UTF-8",
                "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        alternates: list[str] = []
         if action == "open":
             alternates = alternate_row_covers(title, category)
             if alternates:
@@ -196,11 +218,18 @@ class RemotePlay:
             try:
                 result = subprocess.run(args, **({"input": passcode + "\n"} if passcode is not None
                                                  else {"stdin": subprocess.DEVNULL}),
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                         text=True, encoding="utf-8", errors="replace",
                                         env=env, timeout=90, check=False)
             except (OSError, subprocess.TimeoutExpired) as exc:
                 raise RemotePlayActionError("Remote Play did not finish", "failed") from exc
+        if action == "open" and category in ("app", "media") and title and title.casefold() == "youtube":
+            trace = youtube_match_trace(result.stderr or "", alternates)
+            if trace:
+                route, artwork = trace
+                logging.getLogger("ps5_connect.host").info(
+                    "YouTube visual match route=%s artwork=%s", route, artwork
+                )
         if result.returncode:
             code = session_failure(result.stderr or "")
             raise RemotePlayActionError("Remote Play could not confirm the selected screen", code)

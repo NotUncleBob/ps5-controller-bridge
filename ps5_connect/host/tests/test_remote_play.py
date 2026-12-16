@@ -96,6 +96,60 @@ class RemotePlayTests(unittest.TestCase):
                     self.assertEqual(run.call_args.kwargs["env"]["RP_ROW_ALT_COVER"], expected)
                     self.assertEqual(run.call_args.kwargs["env"]["RP_LIBRARY_ALT_COVER"], expected)
 
+    def test_open_youtube_logs_matched_signature_and_navigation_route(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            y2jb = root / "PPSA01650-y2jb.png"
+            youtube = root / "youtube.png"
+            y2jb.write_bytes(b"Y2JB fixture" * 8)
+            youtube.write_bytes(b"YouTube fixture" * 8)
+            data = root / "data"
+            data.mkdir()
+            client = remote_play.RemotePlay(data)
+            traces = (
+                ("fila", "alt1", y2jb.stem),
+                ("biblioteca", "alt2", youtube.stem),
+            )
+            for route, signature, expected_art in traces:
+                report = f"PS5_CONNECT_MATCH route={route} signature={signature}\n"
+                with self.subTest(route=route, signature=signature):
+                    with (mock.patch.object(remote_play, "YOUTUBE_ICON_PATHS", (y2jb, youtube)),
+                          mock.patch.object(client, "profiles", return_value=["user_7"]),
+                          mock.patch.object(remote_play.fcntl, "flock"),
+                          mock.patch.object(remote_play.subprocess, "run",
+                                            return_value=subprocess.CompletedProcess(
+                                                [], 0, "", report))):
+                        with self.assertLogs("ps5_connect.host", level="INFO") as captured:
+                            client.open_title("192.168.1.8", "user_7", "YouTube", "spa",
+                                              category="media")
+                    self.assertIn(f"route={route} artwork={expected_art}",
+                                  "\n".join(record.getMessage() for record in captured.records))
+
+    def test_open_youtube_logs_match_even_when_remote_play_fails_without_leaking_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            y2jb = root / "PPSA01650-y2jb.png"
+            youtube = root / "youtube.png"
+            y2jb.write_bytes(b"Y2JB fixture" * 8)
+            youtube.write_bytes(b"YouTube fixture" * 8)
+            data = root / "data"
+            data.mkdir()
+            client = remote_play.RemotePlay(data)
+            report = ("PS5_CONNECT_MATCH route=fila signature=alt2\n"
+                      "chiaki E: private pairing detail\n")
+            with (mock.patch.object(remote_play, "YOUTUBE_ICON_PATHS", (y2jb, youtube)),
+                  mock.patch.object(client, "profiles", return_value=["user_7"]),
+                  mock.patch.object(remote_play.fcntl, "flock"),
+                  mock.patch.object(remote_play.subprocess, "run",
+                                    return_value=subprocess.CompletedProcess([], 1, "", report))):
+                with self.assertLogs("ps5_connect.host", level="INFO") as captured:
+                    with self.assertRaises(remote_play.RemotePlayActionError):
+                        client.open_title("192.168.1.8", "user_7", "YouTube", "spa",
+                                          category="media")
+            messages = "\n".join(record.getMessage() for record in captured.records)
+            self.assertIn("route=fila artwork=youtube", messages)
+            self.assertNotIn("private pairing detail", messages)
+
     def test_alternate_youtube_icon_is_not_used_for_other_titles_or_categories(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

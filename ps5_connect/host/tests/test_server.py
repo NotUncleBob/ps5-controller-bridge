@@ -15,6 +15,7 @@ HOST = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOST))
 import ddp  # noqa: E402
 import controllers  # noqa: E402
+import bluetooth_power  # noqa: E402
 import server  # noqa: E402
 import library_scan  # noqa: E402
 
@@ -386,7 +387,7 @@ class AppTests(unittest.TestCase):
             with urlopen(base + "/health", timeout=3) as response:
                 health = json.load(response)
             self.assertTrue(health["ok"])
-            self.assertEqual(health["version"], "0.3.29")
+            self.assertEqual(health["version"], "0.3.38")
             for mode in ("on", "rest", "unknown", "not_configured"):
                 status = {"console_state": mode, "console_ip": "192.168.1.50" if mode != "not_configured" else None}
                 with mock.patch.object(server, "snapshot", return_value=status):
@@ -550,6 +551,62 @@ class AppTests(unittest.TestCase):
             self.assertTrue(result["application_opened"])
             opened.assert_called_once_with("192.168.1.8", "user_7", "YouTube", "spa",
                                            category="app")
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
+    def test_bluetooth_start_logs_safe_remote_play_failure_stage(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        url = f"http://127.0.0.1:{httpd.server_port}/api/bt/start"
+        body = {"console_ip": "192.168.1.8", "name": "DS4.Main",
+                "profile": "user_7", "title": "YouTube", "category": "app",
+                "language": "spa"}
+        try:
+            with (mock.patch.object(server, "configured_ip", return_value="192.168.1.8"),
+                  mock.patch.object(server.BLUETOOTH_POWER, "start", return_value={
+                      "on": True, "source": "bluetooth_wake", "controller": "DS4.Main"}),
+                  mock.patch.object(server.RemotePlay, "open_title", side_effect=
+                                    server.RemotePlayActionError("Untrusted raw detail", "failed"))):
+                with self.assertLogs("ps5_connect.host", level="WARNING") as captured:
+                    with self.assertRaises(HTTPError) as failure:
+                        urlopen(Request(url, data=json.dumps(body).encode()), timeout=3)
+                self.assertEqual(failure.exception.code, 400)
+                failure.exception.close()
+            messages = "\n".join(captured.output)
+            self.assertIn("stage=remote_play_open", messages)
+            self.assertIn("reason=failed", messages)
+            self.assertNotIn("Untrusted raw detail", messages)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            worker.join(timeout=3)
+
+    def test_bluetooth_start_logs_safe_bluetooth_failure_stage(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        httpd.ingress = False
+        worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+        worker.start()
+        url = f"http://127.0.0.1:{httpd.server_port}/api/bt/start"
+        body = {"console_ip": "192.168.1.8", "name": "DS4.Main",
+                "profile": "user_7", "title": "YouTube", "category": "app",
+                "language": "spa"}
+        try:
+            with (mock.patch.object(server, "configured_ip", return_value="192.168.1.8"),
+                  mock.patch.object(server.BLUETOOTH_POWER, "start", side_effect=
+                                    bluetooth_power.BluetoothPowerError("Private Bluetooth detail"))):
+                with self.assertLogs("ps5_connect.host", level="WARNING") as captured:
+                    with self.assertRaises(HTTPError) as failure:
+                        urlopen(Request(url, data=json.dumps(body).encode()), timeout=3)
+                self.assertEqual(failure.exception.code, 400)
+                failure.exception.close()
+            messages = "\n".join(captured.output)
+            self.assertIn("stage=bluetooth_wake", messages)
+            self.assertIn("reason=bluetooth_failed", messages)
+            self.assertNotIn("Private Bluetooth detail", messages)
         finally:
             httpd.shutdown()
             httpd.server_close()

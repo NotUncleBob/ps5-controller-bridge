@@ -46,6 +46,12 @@ static void norm_title(const char *in, char *out, size_t size) {
   out[o] = 0;
 }
 
+static bool youtube_title_name(const char *title) {
+  char normalized[160];
+  norm_title(title, normalized, sizeof(normalized));
+  return !strcmp(normalized, "youtube");
+}
+
 // 1 - (edit distance of the title to its best-matching stretch of text) / title length: the share of the title's
 // letters found in the text, in order.
 static double title_score(const char *title, const char *text) {
@@ -448,20 +454,7 @@ static bool lib_name_is(const Image *im, int col, int top, const char *title, ch
 // rp opens whatever title it is asked for: it assumes nothing about the console or what runs on it (the user's rule,
 // 2026-11-11). Which titles to open is the caller's decision.
 
-// The home screen, checked: its tabs ("Juegos" / "Multimedia", or "Games" / "Media") are in view at the top left.
-static bool home_in_view(void) {
-  Image im;
-  if (nav_capture(&im)) return false;
-  char *t = ocr_ref(&im, 60, 28, 560, 100);
-  bool ok = title_score("Juegos", t) >= MATCH_MIN || title_score("Multimedia", t) >= MATCH_MIN ||
-            title_score("Games", t) >= MATCH_MIN || title_score("Media", t) >= MATCH_MIN ||
-            title_score("Spiele", t) >= MATCH_MIN || title_score("Medien", t) >= MATCH_MIN ||
-            title_score("Jeux", t) >= MATCH_MIN || title_score("Giochi", t) >= MATCH_MIN;
-  say("inicio: «%s»%s", t ? t : "", ok ? "" : " (no es el inicio)");
-  free(t);
-  frame_free(&im);
-  return ok;
-}
+#include "home_tab.inc"
 
 // Holding PS goes to the home screen from an app in front (EglantinePS5), the libraries (also from their tabs and
 // with the control center over them), a title's page, the top bar and the control center (measured 2026-11-11 with
@@ -524,21 +517,6 @@ static int go_home_then(uint32_t early_tab) {
   return -1;
 }
 
-// Home, then the tab: L1 Games, R1 Media (pressing it on its own tab changes nothing).
-static int home_and_tab(int category) {
-  bool media = category != RP_CAT_GAME;
-  if (go_home_then(media ? RP_R1 : RP_L1)) return -1;
-  const char *tab = media ? "Multimedia" : "Juegos";
-  PLAN("%s para la pestaña %s (si ya estoy en ella no cambia nada)", media ? "R1" : "L1", tab);
-  tap(media ? RP_R1 : RP_L1, 1);
-  // The 3 fast presses went out before the tabs were read, so the tab is normally switched by now and this one changes
-  // nothing (was 900 ms); the row is only read once two pictures agree (row_capture), which also covers a late switch.
-  sleep_ms(250);
-  ESTOY("en el inicio, pestaña %s, con la selección en algún título de la fila (la consola recuerda cuál; no sé "
-        "cuál es)", tab);
-  return 0;
-}
-
 // The name asked for, exact, on separate pictures: two exact readings out of up to four pictures 200 ms apart (`first`
 // counts the one already made). where: 1 home row, 2 library (the selection must stay in column `col`).
 static bool confirm_name(const char *title, int where, int col, bool first) {
@@ -562,9 +540,11 @@ static bool confirm_name(const char *title, int where, int col, bool first) {
   return good >= 2;
 }
 
-// Returns 1 when the title is selected on the row (row) or in the library (in_library), 0 when not found, -1 on error.
+// Returns RP_SEARCH_CONFIRMED when the title is selected, RP_SEARCH_ABSENT when no candidate was seen,
+// RP_SEARCH_UNCONFIRMED when a possible title was seen but its name could not be confirmed, or RP_SEARCH_ERROR.
 // Not checked on the row: another installed title with the very same name elsewhere (the library check below does).
 static int find_on_row(const Action *a) {
+  bool unconfirmed = false;
   // First a look at what the console left selected: often the title asked for (the last one opened goes first and
   // stays selected). The big name tells which title it is, not where it sits on the row, so anything else still
   // needs the walk to the start below. (The tile left of the first title is not the same picture on each tab, so it
@@ -580,8 +560,9 @@ static int find_on_row(const Action *a) {
       PLAN("ya está seleccionado: confirmarlo en otra captura, sin mover nada");
       if (confirm_name(a->title, 1, 0, true)) {
         ESTOY("sobre «%s» en la fila (confirmado en dos capturas)", a->title);
-        return 1;
+        return RP_SEARCH_CONFIRMED;
       }
+      unconfirmed = true;
       PLAN("no se confirmó: ir al principio de la fila como siempre");
     }
   }
@@ -614,7 +595,7 @@ static int find_on_row(const Action *a) {
   frame_free(&im);
   if (found < 0) {
     PLAN("ningún mosaico de la fila se parece a «%s»: buscarlo en la biblioteca", a->title);
-    return 0;
+    return unconfirmed ? RP_SEARCH_UNCONFIRMED : RP_SEARCH_ABSENT;
   }
   if (found > 0) {
     PLAN("el arte del mosaico %d se parece a «%s»: %d×→ hasta él y confirmar su nombre exacto", found, a->title, found);
@@ -626,10 +607,10 @@ static int find_on_row(const Action *a) {
   }
   if (!confirm_name(a->title, 1, 0, found == 0)) {
     PLAN("no pude confirmar el nombre exacto: buscarlo en la biblioteca");
-    return 0;
+    return RP_SEARCH_UNCONFIRMED;
   }
   ESTOY("sobre «%s», título %d de la fila (confirmado en dos capturas)", a->title, found + 1);
-  return 1;
+  return RP_SEARCH_CONFIRMED;
 }
 
 // ↓ to the next library row, then ← to its first title. A shorter last row leaves the selection on its last title,
@@ -2080,7 +2061,7 @@ static int load_picture(const char *path, Image *im) {
 // more. 0: no such certainty. -1: there is no picture of that place.
 
 // Alternate artwork paths are newline-separated. A title may have more than one valid visual identity.
-static char *next_cover_path(char **cursor) {
+static char *next_cover_path(char **cursor, int *ordinal) {
   while (cursor && *cursor && **cursor) {
     char *start = *cursor;
     char *end = strchr(start, '\n');
@@ -2090,13 +2071,19 @@ static char *next_cover_path(char **cursor) {
     } else {
       *cursor = NULL;
     }
-    if (*start) return start;
+    if (*start) {
+      if (ordinal) (*ordinal)++;
+      return start;
+    }
   }
   return NULL;
 }
 
 // Compare an unindexed library tile to every known YouTube appearance. Callers still confirm its exact visible name.
+static int youtube_library_match_signature;  // -1: OCR, 0: scanned cover, N: Nth alternate
+
 static int alternate_library_picture_match(const Image *im, int col, int top, int category, const char *title) {
+  youtube_library_match_signature = 0;
   char normalized[160];
   norm_title(title, normalized, sizeof(normalized));
   if (category != RP_CAT_MEDIA || strcmp(normalized, "youtube")) return 0;
@@ -2104,22 +2091,25 @@ static int alternate_library_picture_match(const Image *im, int col, int top, in
   char *copy = paths && *paths ? strdup(paths) : NULL;
   if (!copy) return 0;
   double best = 1e9;
+  int best_signature = 0, signature = 0;
   char *cursor = copy, *path;
-  while ((path = next_cover_path(&cursor))) {
+  while ((path = next_cover_path(&cursor, &signature))) {
     Image alt;
     if (load_picture(path, &alt)) continue;
     bool ready = (alt.w == 296 && alt.h == 296) || !frame_resize(&alt, 296, 296);
     if (ready) {
       double d = cover_diff(im, 172 + col * 320, top, &alt, 0, 0);
-      if (d < best) best = d;
+      if (d < best) best = d, best_signature = signature;
     }
     frame_free(&alt);
   }
   free(copy);
+  if (best < PIC_SAME) youtube_library_match_signature = best_signature;
   return best < PIC_SAME ? 1 : 0;
 }
 
 static int picture_match(const Image *im, int col, int top, int category, int place, const char *title) {
+  youtube_library_match_signature = 0;
   const char *dir = getenv("RP_COVERS"), *cat = category == RP_CAT_GAME ? "game" : "media";
   if (!dir || !*dir)
     return place <= 0 ? alternate_library_picture_match(im, col, top, category, title) : -1;
@@ -2147,18 +2137,18 @@ static int picture_match(const Image *im, int col, int top, int category, int pl
   // YouTube may appear as Y2JB or with its standard logo. Normalize every alternate to the 296 px library tile.
   const char *alt_covers = getenv("RP_LIBRARY_ALT_COVER");
   char *alt_copy = alt_covers && *alt_covers ? strdup(alt_covers) : NULL;
+  int best_signature = 0, signature = 0;
   if (category == RP_CAT_MEDIA && !strcmp(b, "youtube") && alt_copy) {
     char *cursor = alt_copy, *alt_path;
-    while ((alt_path = next_cover_path(&cursor))) {
+    while ((alt_path = next_cover_path(&cursor, &signature))) {
       Image alt;
-      if (!load_picture(alt_path, &alt)) {
-        bool ready = (alt.w == 296 && alt.h == 296) || !frame_resize(&alt, 296, 296);
-        if (ready) {
-          double d = cover_diff(im, 172 + col * 320, top, &alt, 0, 0);
-          if (d < same) same = d;
-        }
-        frame_free(&alt);
+      if (load_picture(alt_path, &alt)) continue;
+      bool ready = (alt.w == 296 && alt.h == 296) || !frame_resize(&alt, 296, 296);
+      if (ready) {
+        double d = cover_diff(im, 172 + col * 320, top, &alt, 0, 0);
+        if (d <= same) same = d, best_signature = signature;
       }
+      frame_free(&alt);
     }
   }
   free(alt_copy);
@@ -2180,10 +2170,14 @@ static int picture_match(const Image *im, int col, int top, int category, int pl
   if (same >= PIC_SAME) return 0;
   // Identity does not depend on the old neighbors or column. Installing one app may change both. A near-identical
   // cover elsewhere in the catalog remains ambiguous: let the exact-name checks resolve it, never the old layout.
-  return closest > PIC_OTHER ? 1 : 0;
+  int matched = closest > PIC_OTHER ? 1 : 0;
+  if (matched) youtube_library_match_signature = best_signature;
+  return matched;
 }
 
 // The scan index is only a navigation hint. A mismatch asks the caller to search the current library.
+#include "youtube_status.inc"
+
 static int goto_library_place(const Action *a) {
   int total;
   bool by_name;
@@ -2212,26 +2206,26 @@ static int goto_library_place(const Action *a) {
   // Do not infer the current row from another title's OLD scan index: insertions invalidate that arithmetic.
   // First the picture the scan kept of this title selected (the user's idea, 2026-11-11): far faster than the OCR
   // and more telling than a few letters. Sure when it matches it and no other title the scan kept comes close.
-  if (col == cols) {
-    int r = picture_match(&im, col, top, a->category, a->index, a->title);
-    if (r == 1) {
-      frame_free(&im);
-      ESTOY("sobre «%s», título %d de la biblioteca (su imagen del escaneo es inequívoca)", a->title,
-            a->index);
-      return 1;
-    }
-    PLAN("%s: confirmar con el nombre (OCR) y los vecinos actuales",
-         r == 0 ? "la imagen no alcanza para estar seguro" : "no hay imagen del escaneo para este lugar");
-  }
   char seen[256] = "";
   bool exact = col == cols && lib_name_is(&im, col, top, a->title, seen, sizeof(seen));
+  int visual = col == cols ? picture_match(&im, col, top, a->category, a->index, a->title) : 0;
+  if (indexed_picture_is_confirmed(visual, exact)) {
+    frame_free(&im);
+    ESTOY("sobre «%s», título %d de la biblioteca (imagen y nombre exactos)", a->title, a->index);
+    return 1;
+  }
+  PLAN("%s: confirmar con el nombre (OCR) y los vecinos actuales",
+       visual == 0 ? "la imagen no alcanza para estar seguro"
+                   : visual == 1 ? "la imagen coincide, pero el nombre visible no"
+                                 : "no hay imagen del escaneo para este lugar");
   frame_free(&im);
   ESTOY("en el título %d de la biblioteca (columna %d): «%s»%s", a->index, col + 1, seen,
         exact ? " (es el buscado, exacto)" : "");
   if (!exact) {
     PLAN("en el lugar guardado %d veo «%s», no «%s»: buscar en la biblioteca actual", a->index, seen, a->title);
-    return 0;
+    return visual == 1 ? RP_SEARCH_UNCONFIRMED : RP_SEARCH_ABSENT;
   }
+  if (a->category == RP_CAT_MEDIA && youtube_title_name(a->title)) youtube_library_match_signature = -1;
   return settle_match(a->title, idx, col, top, by_name);
 }
 
@@ -2278,6 +2272,7 @@ static int find_in_library(const Action *a) {
   Image im;
 
   int idx = 0, prev_top = 0;  // the selected title, in reading order, and its height on screen
+  bool unconfirmed = false;
   for (;;) {
     if (nav_capture(&im)) return -1;
     int col = -1, top = 0;
@@ -2293,30 +2288,36 @@ static int find_in_library(const Action *a) {
     // A dropped move must never authorize launching another app. Identity is checked at the observed focus.
     int visual = confirm_library_picture(a, &im, col, top, reference);
     if (visual < 0) { frame_free(&im); return -1; }
-    if (visual == 1 && reference > 0) {
+    char seen[256];
+    bool exact = lib_name_is(&im, col, top, a->title, seen, sizeof(seen));
+    if (reference > 0 && indexed_picture_is_confirmed(visual, exact)) {
       frame_free(&im);
-      ESTOY("«%s» encontrado por su imagen en la biblioteca actual, columna %d (referencia %d del escaneo)",
+      ESTOY("«%s» confirmado por imagen y nombre en la biblioteca actual, columna %d (referencia %d del escaneo)",
             a->title, col + 1, reference);
       return 1;
     }
-    char seen[256];
-    bool exact = lib_name_is(&im, col, top, a->title, seen, sizeof(seen));
+    if (visual == 1 && !exact) unconfirmed = true;
     // The end of the list, even when the count was misread (see landed()).
     if (!landed(idx, col, top, prev_top, seen)) {
       ESTOY("la selección no quedó en el título %d (columna %d, altura %d, «%s»): se acabó la lista", idx + 1,
             col + 1, top, seen);
       frame_free(&im);
-      return 0;
+      return unconfirmed ? RP_SEARCH_UNCONFIRMED : RP_SEARCH_ABSENT;
     }
     prev_top = top;
     remember(idx, seen);
     ESTOY("en el título %d de la biblioteca (fila %d, columna %d): «%s»%s", idx + 1, idx / 5 + 1, col + 1, seen,
           exact ? " (es el buscado, exacto)" : "");
-    if (exact && library_candidate_decision(a->category, a->title, reference, visual, exact) == 1) {
+    int candidate = exact ? library_candidate_decision(a->category, a->title, reference, visual, exact) : 0;
+    if (candidate == RP_SEARCH_CONFIRMED) {
+      if (visual != 1 && a->category == RP_CAT_MEDIA && youtube_title_name(a->title))
+        youtube_library_match_signature = -1;
       frame_free(&im);
       return settle_match(a->title, idx, col, top, by_name);
     }
-    if (exact)
+    if (youtube_candidate_unconfirmed(a->category, a->title, visual, exact, candidate))
+      unconfirmed = true;
+    if (exact && candidate == RP_SEARCH_ABSENT)
       PLAN("el nombre dice YouTube, pero ninguna de sus dos firmas visuales coincide; no abrir y seguir comprobando");
 
     // At the start of each screen (two rows), one look at every cover in view: some carry the name.
@@ -2354,11 +2355,16 @@ static int find_in_library(const Action *a) {
           ESTOY("en el título %d de la biblioteca (columna %d): «%s»%s", jump + 1, col + 1, seen,
                 exact ? " (es el buscado, exacto)" : "");
           frame_free(&im);
-          if (exact && library_candidate_decision(a->category, a->title, reference,
-                                                  jump_visual, exact) == 1) {
+          int jump_candidate = exact ? library_candidate_decision(a->category, a->title, reference,
+                                                                  jump_visual, exact) : 0;
+          if (jump_candidate == RP_SEARCH_CONFIRMED) {
+            if (jump_visual != 1 && a->category == RP_CAT_MEDIA && youtube_title_name(a->title))
+              youtube_library_match_signature = -1;
             remember(jump, seen);
             return settle_match(a->title, jump, col, top, by_name);
           }
+          if (youtube_candidate_unconfirmed(a->category, a->title, jump_visual, exact, jump_candidate))
+            unconfirmed = true;
           // A cover that looked like it but is not: go back and keep reading names in order.
           PLAN("no era: volver al título %d y seguir leyendo en orden", idx + 1);
           tap(RP_DPAD_UP, (jump - idx) / 5);
@@ -2377,7 +2383,7 @@ static int find_in_library(const Action *a) {
 
     if (++idx >= total) {
       ESTOY("en el último título de la biblioteca (el %d)", idx);
-      return 0;
+      return unconfirmed ? RP_SEARCH_UNCONFIRMED : RP_SEARCH_ABSENT;
     }
     if (idx % 5) {
       PLAN("→ al título %d", idx + 1);
@@ -2413,6 +2419,9 @@ static int find_in_library(const Action *a) {
 #define ROW_MARGIN 10.0  // a ratio alone accepts identical/near-identical covers when the best distance is zero
 #define ROW_COVERS 256
 
+static int youtube_row_match_signature;  // 0: scanned cover; N: Nth alternate
+static bool media_row_candidate_seen;
+
 typedef struct {
   float c[ROW_G * ROW_G * 3];
 } RowSig;
@@ -2440,17 +2449,19 @@ static double row_diff(const RowSig *a, const RowSig *b) {
   return d / (ROW_G * ROW_G * 3);
 }
 
-static int row_load_alternates(const char *paths, RowSig signatures[], int capacity) {
+static int row_load_alternates(const char *paths, RowSig signatures[], int signature_numbers[], int capacity) {
   if (!paths || !*paths || capacity <= 0) return 0;
   char *copy = strdup(paths);
   if (!copy) return 0;
   int count = 0;
+  int ordinal = 0;
   char *cursor = copy, *path;
-  while (count < capacity && (path = next_cover_path(&cursor))) {
+  while (count < capacity && (path = next_cover_path(&cursor, &ordinal))) {
     Image im;
     if (load_picture(path, &im)) continue;
     row_sig(&im, 0, 0, im.w, im.h, &signatures[count]);
     frame_free(&im);
+    if (signature_numbers) signature_numbers[count] = ordinal;
     count++;
   }
   free(copy);
@@ -2470,6 +2481,7 @@ typedef struct {
   int nslots, first, step, target;
   int place[ROW_COVERS];
   double d[ROW_COVERS][ROW_SLOTS];
+  int source[ROW_COVERS][ROW_SLOTS];  // 0: scanned cover; N: Nth successfully loaded alternate
   int n;
 } RowJob;
 
@@ -2492,17 +2504,20 @@ static void *row_worker(void *arg) {
       fclose(f);
     }
     RowSig alts[8];
+    int alt_numbers[8];
     int nalt = p == j->target && !strcmp(j->cat, "media")
-        ? row_load_alternates(j->alt_covers, alts, 8) : 0;
+        ? row_load_alternates(j->alt_covers, alts, alt_numbers, 8) : 0;
     if (!have_base && !nalt) continue;
     j->place[j->n] = p;
     for (int k = 0; k < j->nslots; k++) {
       double d = have_base ? row_diff(&s, &j->slots[k]) : 1e9;
+      int source = 0;
       for (int i = 0; i < nalt; i++) {
         double alt_d = row_diff(&alts[i], &j->slots[k]);
-        if (alt_d < d) d = alt_d;
+        if (alt_d <= d) d = alt_d, source = alt_numbers[i];
       }
       j->d[j->n][k] = d;
+      j->source[j->n][k] = source;
     }
     j->n++;
   }
@@ -2538,11 +2553,14 @@ static void row_identify(const Image *im, const char *dir, const char *cat, int 
     best_d[k] = 1e9;
     if (k >= nslots) continue;
     double second = 1e9, target_d = 1e9;
-    int bp = 0;
+    int bp = 0, target_source = 0;
     for (int t = 0; t < NT; t++)
       for (int i = 0; i < jobs[t].n; i++) {
         double d = jobs[t].d[i][k];
-        if (jobs[t].place[i] == target) target_d = d;
+        if (jobs[t].place[i] == target && d < target_d) {
+          target_d = d;
+          target_source = jobs[t].source[i][k];
+        }
         if (d < best_d[k]) second = best_d[k], best_d[k] = d, bp = jobs[t].place[i];
         else if (d < second) second = d;
       }
@@ -2552,6 +2570,7 @@ static void row_identify(const Image *im, const char *dir, const char *cat, int 
     if ((best_d[k] <= ROW_MATCH && second >= ROW_OTHER) ||
         (best_d[k] <= ROW_NEAR && second >= ROW_LEAD * best_d[k] && second - best_d[k] >= ROW_MARGIN))
       who[k] = bp;
+    if (k == 0 && who[k] == target) youtube_row_match_signature = target_source;
     if (target > 0)
       say("fila: mosaico %d, objetivo %d a %.1f; mejor %d a %.1f, segundo a %.1f%s", k, target, target_d,
           bp, best_d[k], second, who[k] == target ? " (objetivo reconocido)" : "");
@@ -2560,11 +2579,12 @@ static void row_identify(const Image *im, const char *dir, const char *cat, int 
 
 // Identify any alternate YouTube artwork when no prior library scan supplied a reference image. The caller still
 // requires an exact, repeated title-name read before it can open the selected app.
-static int row_identify_alternate(const Image *im, const char *covers) {
+static int row_identify_alternate(const Image *im, const char *covers, int *matched_signature) {
   RowSig targets[8];
-  int ntargets = row_load_alternates(covers, targets, 8);
+  int target_numbers[8];
+  int ntargets = row_load_alternates(covers, targets, target_numbers, 8);
   if (!ntargets) return -1;
-  int nslots = 0, best_slot = -1;
+  int nslots = 0, best_slot = -1, best_signature = 0;
   double best = 1e9, second = 1e9;
   for (int k = 0; k < ROW_SLOTS; k++) {
     int x, y, s;
@@ -2573,18 +2593,21 @@ static int row_identify_alternate(const Image *im, const char *covers) {
     RowSig slot;
     row_sig(im, x, y, s, s, &slot);
     double d = 1e9;
+    int slot_signature = 0;
     for (int i = 0; i < ntargets; i++) {
       double candidate = row_diff(&targets[i], &slot);
-      if (candidate < d) d = candidate;
+      if (candidate < d) d = candidate, slot_signature = target_numbers[i];
     }
-    if (d < best) second = best, best = d, best_slot = k;
+    if (d < best) second = best, best = d, best_slot = k, best_signature = slot_signature;
     else if (d < second) second = d;
     nslots++;
   }
   bool clear = (best <= ROW_MATCH && second >= ROW_OTHER) ||
                (best <= ROW_NEAR && second >= ROW_LEAD * best && second - best >= ROW_MARGIN);
+  if (matched_signature) *matched_signature = clear ? best_signature : 0;
   say("fila sin escaneo: mejor mosaico %d a %.1f, segundo a %.1f%s", best_slot, best, second,
       clear ? " (único)" : "");
+  if (clear) say("fila sin escaneo: firma alt%d", best_signature);
   return nslots && clear ? best_slot : (best <= ROW_NEAR ? -2 : -1);
 }
 

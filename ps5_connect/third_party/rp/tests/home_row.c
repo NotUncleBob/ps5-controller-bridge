@@ -23,6 +23,8 @@ static struct { bool quit; } S;
 static bool interrupted, name_ok;
 static int frames[4][ROW_SLOTS], captures, reads, moves, name_checks, fail_capture, alt_slot;
 static int alt_sequence[8], alt_sequence_len, alt_reads;
+static int alt_signature, youtube_row_match_signature;
+static bool media_row_candidate_seen;
 static int row_place_by_name(const char *d, const char *c, const char *t) { return 12; }
 static int row_capture(Image *im) { return ++captures == fail_capture ? -1 : 0; }
 static void row_identify(const Image *im, const char *d, const char *c, int *who, double *diff, int target) {
@@ -30,8 +32,9 @@ static void row_identify(const Image *im, const char *d, const char *c, int *who
   memset(diff, 0, ROW_SLOTS * sizeof(*diff));
   reads++;
 }
-static int row_identify_alternate(const Image *im, const char *covers) {
+static int row_identify_alternate(const Image *im, const char *covers, int *signature) {
   int i = alt_reads++;
+  if (signature) *signature = alt_signature;
   return i < alt_sequence_len ? alt_sequence[i] : alt_slot;
 }
 static void frame_free(Image *im) {}
@@ -49,6 +52,8 @@ static void reset(void) {
   memset(frames, 0, sizeof(frames));
   captures = reads = moves = name_checks = fail_capture = 0;
   alt_sequence_len = alt_reads = 0;
+  alt_signature = youtube_row_match_signature = 0;
+  media_row_candidate_seen = false;
   memset(alt_sequence, 0, sizeof(alt_sequence));
   alt_slot = -1;
   S.quit = interrupted = name_ok = false;
@@ -69,12 +74,12 @@ int main(void) {
   Action a = {.category = RP_CAT_MEDIA, .index = 12};
   strcpy(a.title, "YouTube");
 
-  reset(); frames[0][0] = 12;  // Selected Y2JB with an unrecognized TitanCore next to it.
-  CHECK(row_by_picture(&a) == 1 && moves == 0 && name_checks == 0);
+  reset(); frames[0][0] = 12; name_ok = true;  // The old index's image still needs the selected app's exact name.
+  CHECK(row_by_picture(&a) == 1 && moves == 0 && name_checks == 1);
   reset(); frames[0][0] = 12; frames[0][2] = 12;
   CHECK(row_by_picture(&a) == 0 && moves == 0 && name_checks == 0);  // Two logos for one place are ambiguous.
-  reset(); frames[0][2] = 12; frames[0][0] = 6; frames[1][0] = 12; frames[1][1] = 8;
-  CHECK(row_by_picture(&a) == 1 && moves == 1 && name_checks == 0);  // Target matches; neighbor changed.
+  reset(); frames[0][2] = 12; frames[0][0] = 6; frames[1][0] = 12; frames[1][1] = 8; name_ok = true;
+  CHECK(row_by_picture(&a) == 1 && moves == 1 && name_checks == 1);  // Target matches; neighbor changed.
   reset(); frames[0][3] = 12; frames[0][2] = 6; frames[0][4] = 8;
   frames[1][1] = 6; frames[1][2] = 8;
   CHECK(row_by_picture(&a) == 0 && name_checks == 1);  // Neighbors alone cannot prove YouTube is selected.
@@ -82,19 +87,25 @@ int main(void) {
   CHECK(row_by_picture(&a) == 1 && name_checks == 1);  // Selected icon appearance changed, exact name confirms.
   reset(); frames[0][2] = 12;
   CHECK(row_by_picture(&a) == 0 && name_checks == 1);  // Neither icon nor name confirms: recover elsewhere.
-  reset(); frames[0][4] = 12; frames[1][3] = 12; frames[2][0] = 12;
-  CHECK(row_by_picture(&a) == 1 && moves == 2);  // Dropped movement, target still visible: recompute direction.
+  reset(); frames[0][4] = 12; frames[1][3] = 12; frames[2][0] = 12; name_ok = true;
+  CHECK(row_by_picture(&a) == 1 && moves == 2 && name_checks == 1);  // Dropped movement: recompute and read name.
   reset(); fail_capture = 1;
   CHECK(row_by_picture(&a) == -1 && moves == 0);
   reset();
   CHECK(row_by_picture(&a) == 0 && moves == 2 && name_checks == 0);  // Not visible after reanchoring: name fallback.
-  reset(); frames[1][3] = 12; frames[2][0] = 12;
-  CHECK(row_by_picture(&a) == 1 && moves == 3 && captures == 3);  // New ordering left YouTube offscreen: reanchor.
+  reset(); frames[1][3] = 12; frames[2][0] = 12; name_ok = true;
+  CHECK(row_by_picture(&a) == 1 && moves == 3 && captures == 3 && name_checks == 1);  // Reanchor then read name.
 
   setenv("RP_COVERS", "", 1);
   setenv("RP_ROW_ALT_COVER", altpath, 1);
-  reset(); alt_slot = 0; name_ok = true;
-  CHECK(row_by_picture(&a) == 1 && captures == 1 && moves == 0 && name_checks == 1);
+  reset(); alt_slot = 0; alt_signature = 1; name_ok = true;
+  CHECK(row_by_picture(&a) == 1 && captures == 1 && moves == 0 && name_checks == 1 &&
+        youtube_row_match_signature == 1);
+  reset(); alt_slot = 0; alt_signature = 2; name_ok = false;
+  CHECK(row_by_picture(&a) == 0 && media_row_candidate_seen &&
+        youtube_row_match_signature == 0 && name_checks == 1);
+  reset(); alt_slot = 0; alt_signature = 2; name_ok = true;
+  CHECK(row_by_picture(&a) == 1 && youtube_row_match_signature == 2);
   reset(); alt_slot = -2;
   CHECK(row_by_picture(&a) == 0 && captures == 1 && moves == 0 && name_checks == 0);
   reset(); alt_sequence[0] = 3; alt_sequence[1] = -2; alt_sequence_len = 2; name_ok = true;
@@ -108,11 +119,14 @@ int main(void) {
   CHECK(row_by_picture(&a) == 0 && captures == 0);
   a.category = RP_CAT_MEDIA;
   setenv("RP_COVERS", folder, 1);
+  reset(); frames[0][2] = 12; name_ok = true;  // OCR confirms the selected tile after image navigation loses its signature.
+  CHECK(row_by_picture(&a) == 1 && youtube_row_match_signature == -1);
+  setenv("RP_COVERS", folder, 1);
   setenv("RP_ROW_ALT_COVER", "", 1);
 
   remove(altpath);
   remove(path);
   rmdir(folder);
-  printf("home row recovery: 16 scenarios, %d failed\n", failed);
+  printf("home row recovery and signature identification: %d failed assertions\n", failed);
   return failed ? 1 : 0;
 }

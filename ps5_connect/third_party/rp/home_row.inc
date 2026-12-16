@@ -21,13 +21,16 @@ static bool row_is_youtube(const char *title) {
 }
 
 static int row_by_alternate_picture(const Action *a, const char *cover) {
+  youtube_row_match_signature = 0;
+  media_row_candidate_seen = false;
   if (a->category != RP_CAT_MEDIA || !row_is_youtube(a->title) || !cover || !*cover) return 0;
   PLAN("sin escaneo previo: buscar la carátula alternativa de «%s» y confirmar su nombre exacto", a->title);
   Image im;
   int at = -1;
+  int signature = 0;
   for (int view = 0; view < 2; view++) {
     if (row_capture(&im)) return -1;
-    at = row_identify_alternate(&im, cover);
+    at = row_identify_alternate(&im, cover, &signature);
     frame_free(&im);
     if (at >= 0 || at == -2) break;
     if (S.quit || interrupted) return -1;
@@ -41,12 +44,18 @@ static int row_by_alternate_picture(const Action *a, const char *cover) {
   }
   if (at == -2) {
     PLAN("la carátula alternativa aparece en más de un mosaico: seguir por el nombre exacto");
+    media_row_candidate_seen = true;
     return 0;
   }
   if (at < 0) return 0;
+  media_row_candidate_seen = true;
   for (int move = 0; move < 3 && !S.quit && !interrupted; move++) {
     if (at == 0) {
-      if (confirm_name(a->title, 1, 0, false)) return 1;
+      if (confirm_name(a->title, 1, 0, false)) {
+        youtube_row_match_signature = signature;
+        media_row_candidate_seen = false;
+        return 1;
+      }
       return 0;
     }
     int moves = at == 1 ? -1 : at - 1;
@@ -54,16 +63,22 @@ static int row_by_alternate_picture(const Action *a, const char *cover) {
     tap(moves < 0 ? RP_DPAD_LEFT : RP_DPAD_RIGHT, abs(moves));
     sleep_ms(500);
     if (row_capture(&im)) return -1;
-    at = row_identify_alternate(&im, cover);
+    at = row_identify_alternate(&im, cover, &signature);
     frame_free(&im);
     if (at == -2 || at < 0) break;
   }
   // After moving, only the same unique artwork at the selected tile plus the repeated exact label can confirm it.
-  if (at == 0 && confirm_name(a->title, 1, 0, false)) return 1;
+  if (at == 0 && confirm_name(a->title, 1, 0, false)) {
+    youtube_row_match_signature = signature;
+    media_row_candidate_seen = false;
+    return 1;
+  }
   return 0;
 }
 
 static int row_by_picture(const Action *a) {
+  youtube_row_match_signature = 0;
+  media_row_candidate_seen = false;
   const char *dir = getenv("RP_COVERS"), *cat = a->category == RP_CAT_GAME ? "game" : "media";
   const char *alt = getenv("RP_ROW_ALT_COVER");
   if (!dir || !*dir) return row_by_alternate_picture(a, alt);
@@ -90,6 +105,7 @@ static int row_by_picture(const Action *a) {
     at = row_unique_place(who, place);
     if (at == -2) {
       PLAN("veo más de una versión del icono de «%s»: sigo por el nombre exacto", a->title);
+      media_row_candidate_seen = true;
       return 0;
     }
     if (at >= 0) break;
@@ -109,9 +125,16 @@ static int row_by_picture(const Action *a) {
     return 0;
   }
   if (at == 0) {
+    if (a->category == RP_CAT_MEDIA) {
+      media_row_candidate_seen = true;
+      PLAN("el icono coincide en la fila; confirmar también el nombre visible para evitar usar una posición guardada vieja");
+      if (!confirm_name(a->title, 1, 0, false)) return 0;
+      media_row_candidate_seen = false;
+    }
     ESTOY("«%s» ya está seleccionado en la fila (por imagen)", a->title);
     return 1;
   }
+  media_row_candidate_seen = a->category == RP_CAT_MEDIA;
   // Move to it; then look again: a press can get lost (7×→ to GTA III left it one short, 2026-11-12). While it is
   // still in view beside the selection, the way is worked out anew from where things are, up to 3 moves in all.
   for (int move = 0; move < 3 && !S.quit && !interrupted; move++) {
@@ -129,7 +152,12 @@ static int row_by_picture(const Action *a) {
     // Neighbors are observations, not proof of the selected title. New/unknown apps and selection backgrounds
     // must not veto a clear target match, or authorize a launch when the target itself cannot be confirmed.
     if (at == 0) {
+      if (a->category == RP_CAT_MEDIA && !confirm_name(a->title, 1, 0, false)) {
+        media_row_candidate_seen = true;
+        break;
+      }
       ESTOY("sobre «%s» en la fila (su propio icono coincide)", a->title);
+      media_row_candidate_seen = false;
       return 1;
     }
     if (at <= 0) break;  // not in view beside it any more (or selected but not confirmed): no new way to try
@@ -141,6 +169,9 @@ static int row_by_picture(const Action *a) {
     PLAN("la imagen no confirma «%s», pero ya no lo veo al lado: leo el nombre junto a la selección", a->title);
     if (confirm_name(a->title, 1, 0, false)) {
       ESTOY("sobre «%s» en la fila (su nombre, exacto en dos capturas)", a->title);
+      // The selected tile was confirmed by its exact visible label, not by a picture signature.
+      if (a->category == RP_CAT_MEDIA && row_is_youtube(a->title)) youtube_row_match_signature = -1;
+      media_row_candidate_seen = false;
       return 1;
     }
   }

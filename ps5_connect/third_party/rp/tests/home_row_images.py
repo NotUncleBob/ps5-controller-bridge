@@ -119,7 +119,7 @@ def run(binary, alternate_checks=True):
             Image.new("RGB", (360, 360), (130,) * 3).save(refs / "media-002.png")
             Image.new("RGB", (360, 360), (230,) * 3).save(refs / "media-003.png")
 
-            def identify_alt(targets, cover_paths=alternate):
+            def identify_alt(targets, cover_paths=alternate, verify_signature=None):
                 frame = Image.new("RGB", (1920, 1080), "black")
                 for k in range(15):
                     x, y, size = slot(k)
@@ -133,13 +133,29 @@ def run(binary, alternate_checks=True):
                                    capture_output=True, text=True, timeout=10)
                 if p.returncode:
                     raise RuntimeError(p.stderr)
+                if verify_signature is not None and not re.search(
+                        rf"firma alt{verify_signature}(?:\s|$)", p.stderr):
+                    raise AssertionError(f"expected signature alt{verify_signature}, got: {p.stderr}")
                 return int(p.stdout.strip())
 
             reversed_alternates = "\n".join((str(youtube_icon_path()), str(legacy_path)))
+            invalid = folder / "invalid.png"
+            invalid.write_bytes(b"not an image")
+            skipped_first_alternate = "\n".join((str(invalid), str(legacy_path), str(youtube_icon_path())))
             cases += [("scanless Y2JB matches selected large icon", identify_alt(((0, legacy),)), 0),
                       ("scanless YouTube matches small row icon", identify_alt(((2, logo),)), 2),
                       ("reversed signatures still match Y2JB", identify_alt(((2, legacy),), reversed_alternates), 2),
                       ("reversed signatures still match YouTube", identify_alt(((0, logo),), reversed_alternates), 0),
+                      ("first artwork signature is identifiable",
+                       identify_alt(((0, legacy),), alternate, verify_signature=1), 0),
+                      ("second artwork signature is identifiable",
+                       identify_alt(((0, logo),), alternate, verify_signature=2), 0),
+                      ("unreadable first artwork keeps later row signature numbers",
+                       identify_alt(((0, logo),), skipped_first_alternate, verify_signature=3), 0),
+                      ("reversed first artwork signature is identifiable",
+                       identify_alt(((0, logo),), reversed_alternates, verify_signature=1), 0),
+                      ("reversed second artwork signature is identifiable",
+                       identify_alt(((0, legacy),), reversed_alternates, verify_signature=2), 0),
                       ("both different scanless signatures are ambiguous",
                        identify_alt(((0, legacy), (2, logo))), -2),
                       ("two scanless matching YouTube tiles are ambiguous",
