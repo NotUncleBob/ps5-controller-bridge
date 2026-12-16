@@ -23,6 +23,21 @@ NAME = re.compile(r"[A-Za-z0-9._-]{1,32}\Z")
 KEY = re.compile(r"[0-9a-fA-F]{32}\Z")
 PIN = re.compile(r"[0-9]{8}\Z")
 PASSCODE = re.compile(r"[0-9]{4}\Z")
+YOUTUBE_ICON_PATH = Path("/homeassistant/www/ps5_connect/PPSA01650.png")
+MAX_ALT_COVER_SIZE = 4 * 1024 * 1024
+
+
+def alternate_row_cover(title: str | None, category: str) -> str | None:
+    """Return the cached PS5Upload/console icon only for the YouTube media tile."""
+    if category not in ("app", "media") or not isinstance(title, str) or title.strip().casefold() != "youtube":
+        return None
+    try:
+        info = YOUTUBE_ICON_PATH.lstat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or not 45 <= info.st_size <= MAX_ALT_COVER_SIZE:
+        return None
+    return str(YOUTUBE_ICON_PATH)
 
 
 def session_failure(report: str) -> str:
@@ -150,6 +165,10 @@ class RemotePlay:
         env = {"HOME": str(self.data), "RP_COVERS": str(covers),
                "RP_OCR_LANG": language, "LANG": "C.UTF-8",
                "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        if action == "open":
+            alternate = alternate_row_cover(title, category)
+            if alternate:
+                env["RP_ROW_ALT_COVER"] = alternate
         # Only an explicit edit overrides the stored code. Never put it in argv or env.
         if passcode is not None:
             env["RP_LOGIN_STDIN"] = "1"

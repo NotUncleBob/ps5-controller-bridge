@@ -71,6 +71,49 @@ class RemotePlayTests(unittest.TestCase):
         control.assert_called_once_with("192.168.1.8", "user_7", "open", "YouTube", "spa",
                                         category="app", index=None)
 
+    def test_open_youtube_uses_cached_console_icon_as_alternate_row_cover(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            icon = root / "PPSA01650.png"
+            icon.write_bytes(b"PNG icon fixture" * 8)
+            client = remote_play.RemotePlay(root / "data")
+            for category in ("media", "app"):
+                with self.subTest(category=category):
+                    with (mock.patch.object(remote_play, "YOUTUBE_ICON_PATH", icon, create=True),
+                          mock.patch.object(client, "profiles", return_value=["user_7"]),
+                          mock.patch.object(Path, "open", mock.mock_open()),
+                          mock.patch.object(remote_play.fcntl, "flock"),
+                          mock.patch.object(remote_play.subprocess, "run",
+                                            return_value=subprocess.CompletedProcess([], 0, "", "")) as run):
+                        result = client.open_title("192.168.1.8", "user_7", "YouTube", "spa",
+                                                   category=category, index=7)
+                    self.assertTrue(result["confirmed"])
+                    self.assertEqual(run.call_args.kwargs["env"]["RP_ROW_ALT_COVER"], str(icon))
+
+    def test_alternate_youtube_icon_is_not_used_for_other_titles_or_categories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            icon = root / "PPSA01650.png"
+            icon.write_bytes(b"PNG icon fixture" * 8)
+            client = remote_play.RemotePlay(root / "data")
+            for title, category in (("YouTube Max’d", "media"), ("YouTube", "game"),
+                                    ("Autoloader", "app")):
+                with self.subTest(title=title, category=category):
+                    with (mock.patch.object(remote_play, "YOUTUBE_ICON_PATH", icon, create=True),
+                          mock.patch.object(client, "profiles", return_value=["user_7"]),
+                          mock.patch.object(Path, "open", mock.mock_open()),
+                          mock.patch.object(remote_play.fcntl, "flock"),
+                          mock.patch.object(remote_play.subprocess, "run",
+                                            return_value=subprocess.CompletedProcess([], 0, "", "")) as run):
+                        client.open_title("192.168.1.8", "user_7", title, "spa",
+                                          category=category, index=7)
+                    self.assertNotIn("RP_ROW_ALT_COVER", run.call_args.kwargs["env"])
+
+    def test_youtube_without_cached_icon_keeps_the_single_saved_reference(self):
+        with mock.patch.object(remote_play, "YOUTUBE_ICON_PATH",
+                               Path("/no-such-ha-config/youtube.png"), create=True):
+            self.assertIsNone(remote_play.alternate_row_cover("YouTube", "media"))
+
     def test_wake_packet_uses_decimal_credential_and_one_target(self):
         with mock.patch.object(ddp.socket, "socket") as socket:
             ddp.wake("192.168.1.8", 0x1234)

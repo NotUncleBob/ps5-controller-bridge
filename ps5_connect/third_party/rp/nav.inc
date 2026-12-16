@@ -2360,14 +2360,17 @@ static void row_slot(int k, int *x, int *y, int *s) {
 
 typedef struct {
   const char *dir, *cat;
+  const char *alt_cover;
   const RowSig *slots;
-  int nslots, first, step;
+  int nslots, first, step, target;
   int place[ROW_COVERS];
   double d[ROW_COVERS][ROW_SLOTS];
   int n;
 } RowJob;
 
-// One thread's share of the covers: load each, its signature, its difference to every slot.
+// One thread's share of the covers: load each, its signature, its difference to every slot. The selected title may
+// have a second known artwork (for example YouTube after the console replaces the Y2JB tile); both identify the same
+// library place, so keep only that place's closest signature for each slot.
 static void *row_worker(void *arg) {
   RowJob *j = arg;
   for (int p = 1 + j->first; p <= MAX_LIB && j->n < ROW_COVERS; p += j->step) {
@@ -2383,8 +2386,25 @@ static void *row_worker(void *arg) {
     RowSig s;
     row_sig(&c, 0, 0, c.w, c.h, &s);
     frame_free(&c);
+    RowSig alt;
+    bool have_alt = false;
+    if (p == j->target && !strcmp(j->cat, "media") && j->alt_cover && *j->alt_cover) {
+      Image image;
+      if (!load_picture(j->alt_cover, &image)) {
+        row_sig(&image, 0, 0, image.w, image.h, &alt);
+        frame_free(&image);
+        have_alt = true;
+      }
+    }
     j->place[j->n] = p;
-    for (int k = 0; k < j->nslots; k++) j->d[j->n][k] = row_diff(&s, &j->slots[k]);
+    for (int k = 0; k < j->nslots; k++) {
+      double d = row_diff(&s, &j->slots[k]);
+      if (have_alt) {
+        double alt_d = row_diff(&alt, &j->slots[k]);
+        if (alt_d < d) d = alt_d;
+      }
+      j->d[j->n][k] = d;
+    }
     j->n++;
   }
   return NULL;
@@ -2405,8 +2425,10 @@ static void row_identify(const Image *im, const char *dir, const char *cat, int 
   static RowJob jobs[NT];
   pthread_t th[NT];
   bool started[NT] = {false};
+  const char *alt_cover = getenv("RP_ROW_ALT_COVER");
   for (int t = 0; t < NT; t++) {
-    jobs[t] = (RowJob){.dir = dir, .cat = cat, .slots = slots, .nslots = nslots, .first = t, .step = NT, .n = 0};
+    jobs[t] = (RowJob){.dir = dir, .cat = cat, .alt_cover = alt_cover, .slots = slots,
+                       .nslots = nslots, .first = t, .step = NT, .target = target, .n = 0};
     started[t] = !thread_start(&th[t], row_worker, &jobs[t]);
     if (!started[t]) row_worker(&jobs[t]);
   }

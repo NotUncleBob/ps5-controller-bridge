@@ -5,6 +5,7 @@ The old binary should recognize changed neighbors too, but fails the ambiguity r
 """
 from pathlib import Path
 import re
+import os
 import subprocess
 import sys
 import tempfile
@@ -24,7 +25,7 @@ def run(binary):
         for i, level in enumerate((20, 130, 230), 1):
             Image.new("RGB", (360, 360), (level,) * 3).save(refs / f"media-{i:03d}.png")
 
-        def identify(target, neighbor):
+        def identify(target, neighbor, alternate=None, target_level=130):
             frame = Image.new("RGB", (1920, 1080), "black")
             # Unknown newly installed icon (TitanCore): it does not exist in the saved catalog.
             for k in range(15):
@@ -35,11 +36,15 @@ def run(binary):
                 frame.paste(Image.new("RGB", (size, size), (60,) * 3), (x, y))
             if target is not None:
                 x, y, size = slot(target)
-                frame.paste(Image.new("RGB", (size, size), (130,) * 3), (x, y))
+                frame.paste(Image.new("RGB", (size, size), (target_level,) * 3), (x, y))
             path = folder / "home.png"
             frame.save(path)
+            env = os.environ.copy()
+            env.pop("RP_ROW_ALT_COVER", None)
+            if alternate is not None:
+                env["RP_ROW_ALT_COVER"] = str(alternate)
             p = subprocess.run([str(binary), "_row", str(path), str(refs), "media", "2"],
-                               capture_output=True, text=True, timeout=10)
+                               capture_output=True, text=True, timeout=10, env=env)
             if p.returncode:
                 raise RuntimeError(p.stderr)
             line = next(line for line in p.stderr.splitlines() if "fila por imagen:" in line)
@@ -51,6 +56,14 @@ def run(binary):
             label = "sel" if target == 0 else "izq" if target == 1 else f"d{target - 1}"
             cases.append((f"target {label}, unknown neighbor", identify(target, neighbor), {label}))
         cases.append(("target outside visible row", identify(None, 2), set()))
+        alternate = folder / "youtube.png"
+        Image.new("RGB", (360, 360), (210,) * 3).save(alternate)
+        cases.append(("alternate YouTube logo matches the saved media place",
+                      identify(0, 3, alternate, target_level=210), {"sel"}))
+        Image.new("RGB", (360, 360), (210,) * 3).save(refs / "media-003.png")
+        cases.append(("alternate logo shared by another title stays ambiguous",
+                      identify(0, 2, alternate, target_level=210), set()))
+        Image.new("RGB", (360, 360), (230,) * 3).save(refs / "media-003.png")
         Image.new("RGB", (360, 360), (133,) * 3).save(refs / "media-003.png")
         cases.append(("near-identical competitor", identify(0, 2), set()))
         Image.new("RGB", (360, 360), (130,) * 3).save(refs / "media-003.png")
