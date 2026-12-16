@@ -17,10 +17,64 @@ sys.modules[package.__name__] = package
 from connect_under_test.api import EngineError
 from connect_under_test.ava_client import AvaClient, library
 from connect_under_test.ava_wire import (
-    APP_ROOTS, END, MAX_COVER_OFFSET, Reader, RpcError, Session, blob, header,
+    APP_ROOTS, END, MAX_COVER_OFFSET, AvaProtocolError, AvaTransportError,
+    Reader, RpcError, Session, blob, header, translate_errors,
 )
 from connect_under_test.catalog import retain_titles
-from connect_under_test.profiles import account_forms, activate_user, prepare_user, profile_users, read_pin_status
+from connect_under_test.profiles import (
+    account_forms, activate_user, prepare_user, profile_users, read_pin_status,
+    users_with_avatars,
+)
+
+
+class TransportErrorTests(unittest.IsolatedAsyncioTestCase):
+    def test_transport_errors_are_distinct_from_invalid_protocol_data(self):
+        for error in (OSError("offline"), EOFError("closed"), TimeoutError("timed out")):
+            with self.subTest(error=type(error).__name__):
+                with self.assertRaises(AvaTransportError):
+                    with translate_errors():
+                        raise error
+        for error in (ValueError("bad frame"), OverflowError("bad length")):
+            with self.subTest(error=type(error).__name__):
+                with self.assertRaises(AvaProtocolError):
+                    with translate_errors():
+                        raise error
+
+    async def test_running_does_not_swallow_transport_failure_during_execution_state_read(self):
+        class FakeSession:
+            def __init__(self, *args):
+                pass
+
+            async def start(self):
+                pass
+
+            def close(self):
+                pass
+
+            async def rpc(self, method, args=None):
+                if method == 1:
+                    return {"version": "test"}
+                if method == 57:
+                    raise AvaTransportError("offline")
+                raise AssertionError(f"Unexpected AVA method {method}")
+
+        client = AvaClient("console.local", "00" * 32, "11" * 32)
+        with patch("connect_under_test.ava_client.Session", FakeSession), \
+                patch("connect_under_test.ava_client.applications",
+                      AsyncMock(return_value=[{"title_id": "PPSA00001"}])):
+            with self.assertRaises(AvaTransportError):
+                await client.running()
+
+    async def test_avatar_transport_failure_stops_followup_avatar_connections(self):
+        engine = AsyncMock()
+        engine.profile_info.return_value = {
+            "ok": True, "uid": 7,
+            "users": [{"uid": 7, "username": "Alex"}], "slots": [],
+        }
+        engine.avatar.side_effect = AvaTransportError("offline")
+        with self.assertRaises(AvaTransportError):
+            await users_with_avatars(engine)
+        engine.avatar.assert_awaited_once_with(7)
 
 
 class CatalogSession:

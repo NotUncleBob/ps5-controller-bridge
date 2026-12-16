@@ -32,6 +32,7 @@ function wizard(route = true) {
   const panel = Object.assign(Object.create(Panel.prototype), {
     cfg: {entry: "test"}, ha: {user: {is_admin: true}},
     equipmentStored: {has_jailbreak: route}, setupUsers: [user],
+    avaOnline: true,
     setupChoice: {uid: 7}, setupStored: {uid: 7}, remotePlayAvailable: true,
     setupStep: "rp", renderSetupDiagnostics() {}, renderSetupSteps() {},
     renderRemotePlayProfiles() {}, showSetupStep(step) { this.setupStep = step; },
@@ -46,6 +47,532 @@ function wizard(route = true) {
   panel.q("#rp-pin").value = "12345678";
   return panel;
 }
+
+function setupRecoveryPanel(serviceCall) {
+  const fields = new Map();
+  const panel = Object.assign(Object.create(Panel.prototype), {
+    cfg: {entry: "test", player: "media_player.ps5", library: "sensor.ps5_library",
+      recent: "sensor.ps5_recent", setup: "sensor.ps5_setup"},
+    setupActive: true, setupLoaded: false, setupLoading: false,
+    setupRefreshPending: false, avaOnline: true, avaGeneration: 4,
+    equipmentStored: {has_jailbreak: true, controller_type: "dualshock4"},
+    renderSetup() {}, renderSetupSteps() {}, renderSetupSwitches() {},
+    renderSetupDiagnostics() {}, renderEquipment() {}, renderControllerProfiles() {},
+    renderRemotePlayProfiles() {}, updateStartStatus() {}, validateSetup() {},
+    suggestedSetupStep() { return "profile"; }, syncAccess() {}, renderPin() {},
+    renderPower() {}, renderRelease() {}, updateHistory() {}, grid() {},
+    node(_tag, text = "") { return {textContent: text}; },
+    loadPanelPowerStatus() {}, loadUsers() {}, loadPinStatus() {},
+    q(id) {
+      if (!fields.has(id)) fields.set(id, {value: "", textContent: "", disabled: false,
+        hidden: false, tabIndex: -1,
+        classList: {toggle() {}, add() {}, remove() {}},
+        setAttribute() {}, replaceChildren() {}, append() {}, close() {}, showModal() {}, focus() {}});
+      return fields.get(id);
+    }
+  });
+  const makeHass = (online, setupState = "pending") => ({
+    user: {is_admin: true}, language: "en",
+    states: {
+      "media_player.ps5": {state: "on", attributes: {}},
+      "sensor.ps5_library": {state: "on", attributes: {ava_online: online,
+        profiles_available: online}},
+      "sensor.ps5_recent": {state: "unknown", attributes: {}},
+      "sensor.ps5_setup": {state: setupState, attributes: {}}
+    },
+    callService: serviceCall
+  });
+  panel.hass = makeHass(true);
+  panel.reportAva = (online, setupState = "pending") => {
+    panel.hass = makeHass(online, setupState);
+  };
+  return panel;
+}
+
+function pendingSetupStatus({avaOnline = false, paired = false} = {}) {
+  return {response: {has_jailbreak: true, controller_type: "dualshock4",
+    ava_paired: paired, ava_online: avaOnline, host_connection: "ready",
+    uid: 7, title_id: "PPSA00001", switch_entity_id: "switch.ps5_power",
+    switch_configured: true, external_switch_ids: [], controller_profiles: [],
+    lab_controller_profiles: []}};
+}
+
+function readySetupStatus({avaOnline = true} = {}) {
+  return {response: {has_jailbreak: true, controller_type: "dualshock4",
+    ava_paired: true, ava_online: avaOnline, host_connection: "ready",
+    uid: 7, title_id: "PPSA00001", switch_entity_id: "switch.ps5_power",
+    switch_configured: true, external_switch_ids: [], controller_profiles: [],
+    lab_controller_profiles: []}};
+}
+
+test("loading setup while AVA1 is offline keeps saved choices and does not query users", async () => {
+  const p = wizard();
+  const calls = [];
+  const elements = new Map();
+  p.q = id => {
+    if (!elements.has(id)) elements.set(id, {value: "", textContent: "", disabled: false});
+    return elements.get(id);
+  };
+  p.ha.callService = async (_domain, service) => {
+    calls.push(service);
+    if (service !== "setup_status") throw new Error("Unexpected offline AVA1 read");
+    return {response: {has_jailbreak: true, controller_type: "dualshock4",
+      ava_paired: true, ava_online: false, host_connection: "ready",
+      uid: 7, title_id: "PPSA00001", switch_entity_id: "switch.ps5_power",
+      switch_configured: true, external_switch_ids: [], controller_profiles: [],
+      lab_controller_profiles: []}};
+  };
+  p.renderControllerProfiles = () => {};
+  p.updateStartStatus = () => {};
+  p.renderRemotePlayProfiles = () => {};
+  p.renderEquipment = () => {};
+  p.renderSetup = () => {};
+  p.renderSetupSteps = () => {};
+  p.validateSetup = () => {};
+  p.suggestedSetupStep = () => "profile";
+
+  await p.loadSetup(true);
+
+  assert.deepEqual(calls, ["setup_status"]);
+  assert.equal(p.setupLoaded, true);
+  assert.equal(p.hostConnection, "ready");
+  assert.deepEqual(p.setupStored, {uid: 7, title_id: "PPSA00001",
+    switch_entity_id: "switch.ps5_power", switch_configured: true});
+  assert.deepEqual(p.setupChoice, p.setupStored);
+  assert.match(p.q("#setup-notice").textContent, /cuando.+conect/i);
+});
+
+test("setup status arriving after AVA1 disconnect recovers saved choices without reading users", async () => {
+  let resolveStatus;
+  const calls = [];
+  const p = setupRecoveryPanel((_domain, service) => {
+    calls.push(service);
+    if (service !== "setup_status") throw new Error("Unexpected AVA1 read: " + service);
+    return new Promise(resolve => { resolveStatus = resolve; });
+  });
+
+  const loading = p.loadSetup(true);
+  p.reportAva(false);
+  resolveStatus(readySetupStatus({avaOnline: true}));
+  await loading;
+
+  assert.deepEqual(calls, ["setup_status"]);
+  assert.equal(p.avaOnline, false);
+  assert.equal(p.setupLoaded, true);
+  assert.equal(p.setupStored.uid, 7);
+  assert.deepEqual(p.setupChoice, p.setupStored);
+  assert.match(p.q("#setup-notice").textContent, /cuando.+conect/i);
+});
+
+test("failed setup status after an AVA1 drop retries local settings once while pending", async () => {
+  let rejectStatus;
+  let calls = 0;
+  const p = setupRecoveryPanel((_domain, service) => {
+    assert.equal(service, "setup_status");
+    calls++;
+    if (calls === 1) return new Promise((_resolve, reject) => { rejectStatus = reject; });
+    return Promise.resolve(pendingSetupStatus());
+  });
+
+  const loading = p.loadSetup(true);
+  p.reportAva(false);
+  rejectStatus(new Error("AVA1 disconnected"));
+  await loading;
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(calls, 2);
+  assert.equal(p.avaOnline, false);
+  assert.equal(p.setupStep, "equipment");
+  assert.equal(p.setupLoaded, false);
+  assert.match(p.q("#setup-notice").textContent, /empareja PS5Upload/i);
+  assert.equal(p.setupStatusRetryPending, false);
+});
+
+test("failed users read after AVA1 drops restores the saved offline setup steps", async () => {
+  let rejectUsers;
+  const calls = [];
+  const p = setupRecoveryPanel((_domain, service) => {
+    calls.push(service);
+    if (service === "setup_status") return Promise.resolve(readySetupStatus());
+    if (service === "users") return new Promise((_resolve, reject) => { rejectUsers = reject; });
+    throw new Error("Unexpected service " + service);
+  });
+
+  const loading = p.loadSetup(true);
+  await new Promise(resolve => setImmediate(resolve));
+  p.reportAva(false);
+  rejectUsers(new Error("AVA1 disconnected"));
+  await loading;
+
+  assert.deepEqual(calls, ["setup_status", "users"]);
+  assert.equal(p.avaOnline, false);
+  assert.equal(p.setupLoaded, true);
+  assert.equal(p.setupStored.uid, 7);
+  assert.match(p.q("#setup-notice").textContent, /cuando.+conect/i);
+  assert.equal(p.setupRefreshPending, false);
+});
+
+test("opening Configuration after a panel disconnect reloads local setup and clears stale AVA controls", async () => {
+  const calls = [];
+  const p = setupRecoveryPanel((_domain, service) => {
+    calls.push(service);
+    if (service !== "setup_status") throw new Error("Unexpected AVA1 read: " + service);
+    return Promise.resolve(readySetupStatus({avaOnline: false}));
+  });
+  p.setupActive = false;
+  p.setupLoaded = true;
+  p.setupStored = {uid: 7, title_id: "PPSA00001", switch_entity_id: "switch.ps5_power",
+    switch_configured: true};
+  p.setupChoice = {...p.setupStored};
+  p.setupUsers = [{uid: 7, name: "Old profile"}];
+  p.setupTitles = [{title_id: "PPSA99999", title_name: "Old catalog"}];
+  p.setupCatalogComplete = true;
+  p.catalogLoaded = true;
+  p.profileOnline = true;
+  p.avaOnline = true;
+  p.reportAva(false, "ready");
+
+  assert.equal(p.setupLoaded, false);
+  assert.equal(p.setupStatusRetryPending, true);
+  p.showView("setup");
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.deepEqual(calls, ["setup_status"]);
+  assert.equal(p.setupLoaded, true);
+  assert.equal(p.avaOnline, false);
+  assert.deepEqual(p.setupStored, {uid: 7, title_id: "PPSA00001",
+    switch_entity_id: "switch.ps5_power", switch_configured: true});
+  assert.deepEqual(p.setupUsers, []);
+  assert.deepEqual(p.setupTitles, []);
+  assert.equal(p.profileOnline, false);
+});
+
+test("a ready offline setup can navigate through saved steps while pending setup stays gated", () => {
+  const p = wizard();
+  p.equipmentStored = {has_jailbreak: true, controller_type: "dualshock4"};
+  p.jailbreakReady = true;
+  p.setupUsers = [];
+  p.avaOnline = false;
+  p.setupChoice = {uid: 7};
+  p.setupStored = {uid: 7};
+  p.remotePlayReady = true;
+  p.remotePlayProfile = "user_7";
+  p.ha.states = {"sensor.setup": {state: "ready"}};
+  p.cfg.setup = "sensor.setup";
+
+  assert.equal(p.suggestedSetupStep(), "profile");
+  assert.equal(p.setupNavigationLimit(), p.setupSteps().length - 1);
+
+  p.ha.states["sensor.setup"] = {state: "pending"};
+  assert.equal(p.setupNavigationLimit(), p.setupSteps().findIndex(([name]) =>
+    name === p.suggestedSetupStep()));
+});
+
+test("late user and PIN responses from a previous AVA connection are discarded", async () => {
+  const p = wizard();
+  p.avaGeneration = 4;
+  p.profileOnline = true;
+  p.profilesLoading = false;
+  p.pinPolling = false;
+  p.pin = null;
+  p.node = (_tag, text) => ({text});
+  p.renderUsers = () => { p.renderedUsers = true; };
+  const target = {replaceChildren(...children) { this.children = children; }};
+  p.q = id => id === "#users" ? target : {replaceChildren() {}};
+  let resolveUsers, resolvePin;
+  p.ha.callService = (_domain, service) => new Promise(resolve => {
+    if (service === "users") resolveUsers = resolve;
+    else if (service === "pin_status") resolvePin = resolve;
+    else throw new Error("Unexpected service " + service);
+  });
+
+  const users = p.loadUsers();
+  const pin = p.loadPinStatus();
+  p.avaGeneration++;
+  p.profileOnline = false;
+  resolveUsers({response: {available: true, users: [{uid: 7}]}});
+  resolvePin({response: {available: true, state: "waiting", pin: "12345678"}});
+  await Promise.all([users, pin]);
+
+  assert.equal(p.profiles, undefined);
+  assert.equal(p.renderedUsers, undefined);
+  assert.equal(p.pin, null);
+});
+
+test("reconnection during setup loading schedules one fresh read instead of losing recovery", async () => {
+  const p = wizard();
+  const fields = new Map();
+  p.q = id => {
+    if (!fields.has(id)) fields.set(id, {value: "", textContent: "", hidden: false,
+      disabled: false, classList: {toggle() {}, add() {}, remove() {}}});
+    return fields.get(id);
+  };
+  p.setupLoaded = true;
+  p.setupLoading = false;
+  p.setupActive = true;
+  p.avaOnline = false;
+  p.avaGeneration = 1;
+  p.setupRefreshPending = false;
+  p.validateSetup = () => {};
+  let resolveFirst, calls = 0;
+  p.ha.callService = () => {
+    calls++;
+    if (calls === 1) return new Promise(resolve => { resolveFirst = resolve; });
+    return Promise.reject(new Error("second read observed"));
+  };
+
+  const loading = p.loadSetup(true);
+  p.avaGeneration++;
+  p.avaOnline = true;
+  p.setupRefreshPending = true;
+  resolveFirst({response: {ava_online: false}});
+  await loading;
+  await new Promise(resolve => setTimeout(resolve, 0));
+
+  assert.equal(calls, 2);
+  assert.equal(p.setupRefreshPending, false);
+});
+
+test("returning to Configuration consumes its pending recovery refresh once", () => {
+  const p = wizard();
+  const fields = new Map();
+  p.q = id => {
+    if (!fields.has(id)) fields.set(id, {value: "", hidden: false, tabIndex: -1,
+      classList: {toggle() {}}, setAttribute() {}, close() {}});
+    return fields.get(id);
+  };
+  p.setupLoaded = true;
+  p.setupLoading = false;
+  p.setupActive = false;
+  p.setupRefreshPending = true;
+  p.avaOnline = true;
+  p.renderSetupSwitches = () => {};
+  p.loadSetup = (...args) => { p.refreshes = (p.refreshes || 0) + 1; p.refreshArgs = args; };
+
+  p.showView("setup");
+  p.showView("setup");
+
+  assert.equal(p.refreshes, 1);
+  assert.deepEqual(p.refreshArgs, [true]);
+  assert.equal(p.setupRefreshPending, false);
+});
+
+test("initial AVA1 availability does not schedule a duplicate pending setup load", () => {
+  const p = wizard();
+  const fields = new Map();
+  p.cfg = {entry: "test", player: "media_player.ps5", library: "sensor.games",
+    recent: "sensor.recent", setup: "sensor.setup", start_button: null};
+  p.q = id => {
+    if (!fields.has(id)) fields.set(id, {value: "", textContent: "", hidden: false,
+      disabled: false, tabIndex: -1, classList: {toggle() {}}, setAttribute() {}, close() {}});
+    return fields.get(id);
+  };
+  p.renderSetupSteps = () => {};
+  p.renderSetupSwitches = () => {};
+  p.validateSetup = () => {};
+  p.loadSetup = () => { p.loadCalls = (p.loadCalls || 0) + 1; p.setupLoading = true; };
+  delete p.avaOnline;
+  p.ha = {user: {is_admin: true, id: "admin"}, states: {
+    "media_player.ps5": {state: "off", attributes: {source_list: []}},
+    "sensor.games": {state: "0", attributes: {ava_online: true}},
+    "sensor.recent": {state: ""},
+    "sensor.setup": {state: "pending"},
+  }};
+
+  p.hass = p.ha;
+
+  assert.equal(p.setupActive, true);
+  assert.equal(p.loadCalls, 1);
+  assert.equal(p.setupRefreshPending, undefined);
+});
+
+test("returning from Configuration to Panel reloads users and PIN after AVA1 recovers", () => {
+  const p = wizard();
+  const fields = new Map();
+  p.q = id => {
+    if (!fields.has(id)) fields.set(id, {value: "", hidden: false, tabIndex: -1,
+      classList: {toggle() {}}, setAttribute() {}, close() {}});
+    return fields.get(id);
+  };
+  p.setupActive = true;
+  p.panelReady = true;
+  p.profileOnline = true;
+  p.profilesLoaded = false;
+  p.profilesLoading = false;
+  p.pinLoaded = false;
+  p.pinPolling = false;
+  p.loadPanelPowerStatus = () => {};
+  p.loadUsers = () => { p.userReads = (p.userReads || 0) + 1; p.profilesLoaded = true; };
+  p.loadPinStatus = () => { p.pinReads = (p.pinReads || 0) + 1; p.pinLoaded = true; };
+
+  p.showView("panel");
+
+  assert.equal(p.userReads, 1);
+  assert.equal(p.pinReads, 1);
+});
+
+test("PIN timer discards a response after Configuration opens", async () => {
+  const p = wizard();
+  p.setupActive = false;
+  p.profileOnline = true;
+  p.pin = {state: "waiting", pin: "11111111"};
+  p.pinPolling = false;
+  p.lastPinPoll = 0;
+  p.avaGeneration = 2;
+  p.renderPin = () => {};
+  global.document = {hidden: false};
+  let resolve;
+  p.ha.callService = () => new Promise(ok => { resolve = ok; });
+
+  p.tickPin();
+  p.setupActive = true;
+  resolve({response: {state: "waiting", pin: "22222222"}});
+  await new Promise(done => setTimeout(done, 0));
+
+  assert.equal(p.pin.pin, "11111111");
+});
+
+test("PIN polling does not query AVA1 while Configuration is open", () => {
+  const p = wizard();
+  p.setupActive = true;
+  p.profileOnline = true;
+  p.pin = {state: "waiting", pin: "12345678"};
+  let calls = 0;
+  p.ha.callService = () => { calls++; };
+
+  p.tickPin();
+
+  assert.equal(calls, 0);
+});
+
+test("setup PIN response from a disconnected AVA generation is neither displayed nor retained", async () => {
+  let resolvePin;
+  const p = setupRecoveryPanel(() => new Promise(resolve => { resolvePin = resolve; }));
+  p.validateRemotePlay = () => {};
+  p.setupStored = {uid: 7};
+  p.q("#rp-pin").value = "87654321";
+
+  const generating = p.generateSetupPin();
+  assert.equal(p.q("#rp-pin").value, "");
+  p.reportAva(false);
+  resolvePin({response: {state: "waiting", pin: "12345678", account_matches: true}});
+  const result = await generating;
+
+  assert.equal(result, false);
+  assert.equal(p.q("#rp-pin").value, "");
+  assert.doesNotMatch(p.q("#rp-status").textContent, /PIN recibido/i);
+});
+
+test("setup PIN polling stops after disconnect during the wait before a status request", async () => {
+  const calls = [];
+  const p = setupRecoveryPanel((_domain, service) => {
+    calls.push(service);
+    if (service === "generate_pin") return Promise.resolve({response: {state: "starting"}});
+    throw new Error("pin_status must not run after the disconnect");
+  });
+  p.validateRemotePlay = () => {};
+  p.setupStored = {uid: 7};
+  p.q("#rp-pin").value = "87654321";
+  const originalSetTimeout = global.setTimeout;
+  let finishWait;
+  global.setTimeout = callback => { finishWait = callback; return 1; };
+  try {
+    const generating = p.generateSetupPin();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(typeof finishWait, "function");
+    p.reportAva(false);
+    finishWait();
+    const result = await generating;
+
+    assert.equal(result, false);
+    assert.deepEqual(calls, ["generate_pin"]);
+    assert.equal(p.q("#rp-pin").value, "");
+  } finally {
+    global.setTimeout = originalSetTimeout;
+  }
+});
+
+test("daily PIN generation discards a response from the previous AVA generation", async () => {
+  let resolvePin;
+  const p = setupRecoveryPanel(() => new Promise(resolve => { resolvePin = resolve; }));
+  p.setupActive = false;
+  p.profileOnline = true;
+  p.wasProfileOnline = true;
+  p.pin = null;
+  p.q("#generate-pin").disabled = false;
+  p.reportAva(true, "ready");
+  const generating = p.generatePin();
+  p.reportAva(false, "ready");
+  resolvePin({response: {state: "waiting", pin: "12345678"}});
+  await generating;
+
+  assert.equal(p.pin, null);
+  assert.doesNotMatch(p.q("#notice").textContent, /PIN de Remote Play generado/i);
+});
+
+test("an AVA1 transport failure does not trigger PS5Upload bootstrap", async () => {
+  const p = wizard();
+  const fields = new Map();
+  p.q = id => {
+    if (!fields.has(id)) fields.set(id, {value: "", textContent: "", hidden: false,
+      disabled: false, classList: {add() {}, remove() {}}});
+    return fields.get(id);
+  };
+  const calls = [];
+  p.ha.callService = async (_domain, service) => {
+    calls.push(service);
+    if (service === "check_direct") return {response: {reachable: false,
+      available: false, reason: "ava_unreachable"}};
+    throw new Error("PS5Upload must not be started for a transient AVA1 failure");
+  };
+
+  await p.confirmJailbreakReady();
+
+  assert.deepEqual(calls, ["check_direct"]);
+  assert.match(p.q("#jailbreak-ready-status").textContent, /no responde por AVA1/i);
+});
+
+test("daily panel does not auto-read users or PIN from a paired but offline AVA1 engine", () => {
+  const p = wizard();
+  const elements = new Map();
+  p.q = id => {
+    if (!elements.has(id)) elements.set(id, {value: "", classList: {toggle() {}},
+      replaceChildren() {}, append() {}, textContent: ""});
+    return elements.get(id);
+  };
+  p.cfg = {entry: "test", player: "media_player.ps5", library: "sensor.ps5_library",
+    recent: "sensor.ps5_recent", setup: "sensor.ps5_setup"};
+  p.syncAccess = () => {};
+  p.loadPanelPowerStatus = () => {};
+  p.loadUsers = () => { p.autoReads.push("users"); };
+  p.loadPinStatus = () => { p.autoReads.push("pin_status"); };
+  p.renderSetupSwitches = () => {};
+  p.renderRelease = () => {};
+  p.renderPower = () => {};
+  p.updateHistory = () => {};
+  p.grid = () => {};
+  p.node = (tag, text) => ({tag, text});
+  p.autoReads = [];
+  p.ha = {user: {is_admin: true, id: "admin"}, states: {
+    "media_player.ps5": {state: "idle", attributes: {source_list: []}},
+    "sensor.ps5_library": {state: "92", attributes: {profiles_available: true,
+      ava_paired: true, ava_online: false}},
+    "sensor.ps5_recent": {state: ""},
+    "sensor.ps5_setup": {state: "ready"},
+  }};
+
+  p.hass = p.ha;
+
+  assert.equal(p.online, true);
+  assert.equal(p.profileOnline, false);
+  assert.deepEqual(p.autoReads, []);
+
+  p.ha.states["sensor.ps5_library"] = {state: "92", attributes: {
+    profiles_available: true, ava_paired: true, ava_online: true}};
+  p.hass = p.ha;
+  assert.equal(p.profileOnline, true);
+  assert.deepEqual(p.autoReads, ["users", "pin_status"]);
+});
 
 test("the app picker prioritizes only installed exact matches and retains the chosen ID", async () => {
   const panel = wizard();

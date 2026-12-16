@@ -5,6 +5,7 @@ import re
 from secrets import randbits
 
 from .api import EngineError
+from .ava_wire import AvaTransportError, RpcError
 
 
 ACCOUNT_ID = re.compile(r"0x[0-9a-fA-F]{1,16}\Z")
@@ -72,7 +73,9 @@ async def users_with_avatars(engine):
     for user in users:
         try:
             user["avatar"] = await engine.avatar(user["uid"])
-        except EngineError:
+        except AvaTransportError:
+            raise
+        except RpcError:
             # Stock avatars have no readable cached PNG on some consoles.
             pass
     return {"users": users, "foreground_uid": info.get("uid", 0)}

@@ -6,7 +6,6 @@ from homeassistant.components.media_player import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .api import EngineError
 from .entity import console_device_info
 
 
@@ -36,6 +35,14 @@ class Console(CoordinatorEntity, MediaPlayerEntity):
         self._attr_device_info = console_device_info(entry)
         self._async_add_entities = async_add_entities
         self._known_titles = set()
+
+    @property
+    def available(self):
+        if not super().available:
+            return False
+        if self.coordinator.config_entry.options.get("setup_has_jailbreak") is False:
+            return True
+        return self.coordinator.ava_online
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
@@ -81,6 +88,9 @@ class Console(CoordinatorEntity, MediaPlayerEntity):
 
     @property
     def active(self):
+        if (self.coordinator.config_entry.options.get("setup_has_jailbreak") is not False
+                and not self.coordinator.ava_online):
+            return []
         return list(dict.fromkeys(p["title_id"] for p in self.coordinator.data or []))
 
     @property
@@ -118,11 +128,11 @@ class Console(CoordinatorEntity, MediaPlayerEntity):
             return
         if self.coordinator.engine is None:
             raise HomeAssistantError("Pair PS5Upload before controlling titles")
-        try:
-            await self.coordinator.engine.control(action, title)
-        except EngineError as exc:
-            raise HomeAssistantError(str(exc)) from exc
-        await self.coordinator.async_request_refresh()
+        service = {"kill": "stop"}.get(action, action)
+        await self.hass.services.async_call(
+            "ps5_connect", service,
+            {"entry_id": self.coordinator.config_entry.entry_id,
+             "title_id": title}, blocking=True)
 
     async def async_select_source(self, source):
         for title, label in self.titles.items():
@@ -173,10 +183,14 @@ class Game(CoordinatorEntity, MediaPlayerEntity):
 
     @property
     def available(self):
-        return self._title is not None
+        ava_mode = self.coordinator.config_entry.options.get("setup_has_jailbreak") is not False
+        return self._title is not None and (not ava_mode or self.coordinator.ava_online)
 
     @property
     def state(self):
+        if (self.coordinator.config_entry.options.get("setup_has_jailbreak") is not False
+                and not self.coordinator.ava_online):
+            return MediaPlayerState.IDLE
         if any(app.get("title_id") == self._title_id
                for app in self.coordinator.data or []):
             return MediaPlayerState.PLAYING
@@ -211,8 +225,8 @@ class Game(CoordinatorEntity, MediaPlayerEntity):
             raise HomeAssistantError("Stopping a game needs PS5Upload")
         if self.coordinator.engine is None:
             raise HomeAssistantError("Pair PS5Upload before controlling titles")
-        try:
-            await self.coordinator.engine.control("kill", self._title_id)
-        except EngineError as exc:
-            raise HomeAssistantError(str(exc)) from exc
-        await self.coordinator.async_request_refresh()
+        await self.hass.services.async_call(
+            "ps5_connect", "stop",
+            {"entry_id": self._entry.entry_id, "title_id": self._title_id},
+            blocking=True,
+        )

@@ -163,7 +163,7 @@ class AvaClient:
                 if "unknown" in states.values():
                     await asyncio.sleep(0.25)
                     states = execution_states(apps, before, await session.rpc(57))
-            except EngineError:
+            except RpcError:
                 states = {}
             for app in apps:
                 app["execution_state"] = states.get(app["title_id"], "unknown")

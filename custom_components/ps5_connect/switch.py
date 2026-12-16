@@ -5,7 +5,6 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import DOMAIN
-from .api import EngineError
 from .entity import console_device_info
 
 
@@ -44,14 +43,9 @@ class ConsolePowerSwitch(CoordinatorEntity, SwitchEntity):
         await self.hass.services.async_call(
             DOMAIN, "start_bluetooth",
             {"entry_id": entry.entry_id, "language": "eng"}, blocking=True)
-        await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs):
-        engine = self.coordinator.engine
-        if engine is None:
-            raise HomeAssistantError("Power off requires an active PS5Upload pairing")
-        try:
-            await engine.power("shutdown")
-        except EngineError as exc:
-            raise HomeAssistantError(str(exc)) from exc
-        await self.coordinator.async_request_refresh()
+        await self.hass.services.async_call(
+            DOMAIN, "power",
+            {"entry_id": self.coordinator.config_entry.entry_id,
+             "action": "shutdown"}, blocking=True)

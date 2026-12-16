@@ -31,6 +31,14 @@ class RpcError(EngineError):
     """The console rejected one RPC while the channel remained usable."""
 
 
+class AvaTransportError(EngineError):
+    """A temporary socket or timeout failure interrupted an AVA1 request."""
+
+
+class AvaProtocolError(EngineError):
+    """The AVA1 peer returned malformed or unauthenticated data."""
+
+
 class PairingError(EngineError):
     """An explicit pairing action is needed."""
 
@@ -39,8 +47,10 @@ class PairingError(EngineError):
 def translate_errors():
     try:
         yield
-    except (OSError, EOFError, ValueError, InvalidTag, OverflowError) as exc:
-        raise EngineError(f"AVA1 communication failed ({type(exc).__name__})") from exc
+    except (OSError, EOFError) as exc:
+        raise AvaTransportError(f"AVA1 communication failed ({type(exc).__name__})") from exc
+    except (ValueError, InvalidTag, OverflowError) as exc:
+        raise AvaProtocolError(f"Invalid AVA1 response ({type(exc).__name__})") from exc
 
 
 def address(console):

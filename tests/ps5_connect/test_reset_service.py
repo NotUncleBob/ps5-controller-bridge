@@ -32,6 +32,10 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
             options={"setup_controller_type": "dualshock4"},
             runtime_data=SimpleNamespace(engine=None,
                                          library=None,
+                                         ava_online=False,
+                                         ava_probe_allowed=Mock(return_value=False),
+                                         mark_ava_offline=Mock(),
+                                         mark_ava_online=Mock(),
                                          async_request_refresh=AsyncMock(),
                                          open_live=AsyncMock(),
                                          press_live=AsyncMock(),
@@ -59,6 +63,7 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
             "HostError": host_error,
             "HostConsoleMismatch": type("HostConsoleMismatch", (host_error,), {}),
             "EngineError": type("EngineError", (Exception,), {}),
+            "AvaTransportError": type("AvaTransportError", (Exception,), {}),
             "PairingError": type("PairingError", (Exception,), {}),
             "LOGGER": Mock(),
             "require_host_console": Mock(return_value={"console_ip": "192.168.1.50"}),
@@ -91,6 +96,23 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
             "reset_values": Mock(return_value=(
                 {"console": "192.168.1.50"}, {})),
         }
+        async def async_ava_read(operation, *, force=False, propagate=False):
+            runtime = self.entry.runtime_data
+            if not force and not runtime.ava_probe_allowed():
+                runtime.mark_ava_offline(failed=False)
+                if propagate:
+                    raise self.ns["AvaTransportError"]("retry deferred")
+                return False, None
+            try:
+                result = await operation()
+            except self.ns["AvaTransportError"]:
+                runtime.mark_ava_offline()
+                if propagate:
+                    raise
+                return False, None
+            runtime.mark_ava_online()
+            return True, result
+        self.entry.runtime_data.async_ava_read = async_ava_read
         package = ModuleType("ps5_connect_service_test")
         package.__path__ = []
         wire = ModuleType("ps5_connect_service_test.ava_wire")
@@ -133,6 +155,59 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(result["bluetooth_start_available"])
                 self.assertEqual(result["external_switch_ids"],
                                  ["switch.room_plug"] if registry_entries else [])
+
+    async def test_users_and_pin_status_return_unavailable_without_calling_ava1(self):
+        self.entry.runtime_data.engine = object()
+        for service, expected in (("users", {"users": [], "foreground_uid": 0}),
+                                  ("pin_status", {"state": "unavailable"})):
+            with self.subTest(service=service):
+                result = await self.handle(SimpleNamespace(
+                    service=service, data={"entry_id": "entry"}))
+                self.assertFalse(result["available"])
+                self.assertEqual(result["reason"], "ava_unreachable")
+                for key, value in expected.items():
+                    self.assertEqual(result[key], value)
+        self.entry.runtime_data.mark_ava_offline.assert_called_with(failed=False)
+
+    async def test_users_transport_failure_returns_unavailable_instead_of_service_error(self):
+        self.entry.runtime_data.engine = object()
+        self.entry.runtime_data.ava_probe_allowed.return_value = True
+        self.entry.runtime_data.mark_ava_offline = Mock()
+        transport_error = self.ns["AvaTransportError"]
+        self.ns["users_with_avatars"] = AsyncMock(side_effect=transport_error("offline"))
+
+        result = await self.handle(SimpleNamespace(
+            service="users", data={"entry_id": "entry"}))
+
+        self.assertEqual(result, {"available": False, "reason": "ava_unreachable",
+                                  "users": [], "foreground_uid": 0})
+        self.entry.runtime_data.mark_ava_offline.assert_called_once_with()
+
+    async def test_pin_status_transport_failure_returns_no_stale_pin(self):
+        self.entry.runtime_data.engine = object()
+        self.entry.runtime_data.ava_probe_allowed.return_value = True
+        self.entry.runtime_data.mark_ava_offline = Mock()
+        self.ns["read_pin_status"] = AsyncMock(
+            side_effect=self.ns["AvaTransportError"]("offline"))
+
+        result = await self.handle(SimpleNamespace(
+            service="pin_status", data={"entry_id": "entry"}))
+
+        self.assertEqual(result, {"available": False, "reason": "ava_unreachable",
+                                  "state": "unavailable"})
+        self.entry.runtime_data.mark_ava_offline.assert_called_once_with()
+
+    async def test_running_games_transport_failure_returns_an_unavailable_read_result(self):
+        self.entry.runtime_data.engine = SimpleNamespace(
+            running=AsyncMock(side_effect=self.ns["AvaTransportError"]("offline")))
+        self.entry.runtime_data.ava_probe_allowed.return_value = True
+        self.entry.runtime_data.mark_ava_offline = Mock()
+
+        result = await self.handle(SimpleNamespace(
+            service="running_games", data={"entry_id": "entry"}))
+
+        self.assertEqual(result, {"available": False, "reason": "ava_unreachable", "apps": []})
+        self.entry.runtime_data.mark_ava_offline.assert_called_once_with()
 
     async def test_setup_status_unavailable_host_preserves_verified_controller(self):
         self.entry.options.update(setup_bt_controller="ds4", setup_bt_verified=True)

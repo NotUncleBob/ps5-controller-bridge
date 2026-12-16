@@ -93,14 +93,17 @@ class Library(CoordinatorEntity, SensorEntity):
                 engine.version if engine else None,
                 self.coordinator.release_status.latest),
             "releases_url": RELEASES_URL,
-            "profiles_available": engine is not None,
+            "ava_paired": engine is not None,
+            "ava_online": self.coordinator.ava_online,
+            "profiles_available": engine is not None and self.coordinator.ava_online,
             "console_power": engine is not None,
             "launchable_title_ids": ([row["title_id"] for row in data.get("titles", [])
                                       if row.get("certain") is True]
                                      if not ava_mode and data.get("incomplete") is False else []),
             "retained_from_previous": data.get("retained_from_previous", False),
             **{key: data.get(key) for key in
-               ("incomplete", "registered_unavailable", "source")},
+               ("incomplete", "registered_unavailable", "source", "available", "stale",
+                "reason")},
         }
 
 
@@ -168,7 +171,8 @@ class ConsoleUser(CoordinatorEntity, SensorEntity):
 
     @property
     def available(self):
-        return self._user is not None
+        ava_mode = self.coordinator.config_entry.options.get("setup_has_jailbreak") is not False
+        return self._user is not None and (not ava_mode or self.coordinator.ava_online)
 
     @property
     def native_value(self):

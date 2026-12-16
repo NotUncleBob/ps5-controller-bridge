@@ -9,7 +9,6 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import DOMAIN
-from .api import EngineError
 from .entity import console_device_info
 from .host_client import HostError
 
@@ -60,6 +59,9 @@ class ConsoleRemote(CoordinatorEntity, RemoteEntity):
 
     @property
     def current_activity(self):
+        if (self.coordinator.config_entry.options.get("setup_has_jailbreak") is not False
+                and not self.coordinator.ava_online):
+            return None
         active = list(dict.fromkeys(
             app["title_id"] for app in self.coordinator.data or []
             if app.get("title_id")
@@ -103,17 +105,12 @@ class ConsoleRemote(CoordinatorEntity, RemoteEntity):
             DOMAIN, "start_bluetooth",
             {"entry_id": self.coordinator.config_entry.entry_id,
              "language": "eng"}, blocking=True)
-        await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs):
-        engine = self.coordinator.engine
-        if engine is None:
-            raise HomeAssistantError("Power off requires an active PS5Upload pairing")
-        try:
-            await engine.power("shutdown")
-        except EngineError as exc:
-            raise HomeAssistantError(str(exc)) from exc
-        await self.coordinator.async_request_refresh()
+        await self.hass.services.async_call(
+            DOMAIN, "power",
+            {"entry_id": self.coordinator.config_entry.entry_id,
+             "action": "shutdown"}, blocking=True)
 
     async def async_send_command(self, command: str | Iterable[str], **kwargs):
         commands = [command] if isinstance(command, str) else list(command)

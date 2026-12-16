@@ -546,9 +546,15 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(!this.switchComplete())return "switch";
     return "summary";
   }
+  setupNavigationLimit(){
+    const steps=this.setupSteps();
+    const ready=this.ha?.states?.[this.cfg?.setup]?.state==="ready";
+    if(ready&&this.avaOnline===false)return steps.length-1;
+    return steps.findIndex(([name])=>name===this.suggestedSetupStep());
+  }
   renderSetupSteps(){
     const steps=this.setupSteps(),available=this.suggestedSetupStep();
-    const limit=steps.findIndex(([name])=>name===available);
+    const limit=this.setupNavigationLimit();
     if(!steps.some(([name])=>name===this.setupStep)||
       steps.findIndex(([name])=>name===this.setupStep)>limit)this.setupStep=available;
     const current=this.setupStep||available;
@@ -575,7 +581,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.renderSummaryPowerTest();
     this.q("#usb-success").hidden=current!=="switch"||!this.usbOnly();
     if(current==="switch"){this.renderSetupSwitches();this.validateSetup();}
-    if(current==="application"&&!this.catalogLoaded&&!this.catalogLoading)
+    if(current==="application"&&this.avaOnline!==false&&
+      !this.catalogLoaded&&!this.catalogLoading)
       void this.loadCatalog();
     if(current==="library"&&this.remotePlayComplete()&&this.libraryScanComplete!==true&&
       !this.libraryScanAttempted&&this.libraryScanState!=="running")
@@ -584,7 +591,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(visible==="controller")this.renderSetupController();
   }
   showSetupStep(step){
-    const steps=this.setupSteps(),limit=steps.findIndex(([name])=>name===this.suggestedSetupStep());
+    const steps=this.setupSteps(),limit=this.setupNavigationLimit();
     const index=steps.findIndex(([name])=>name===step);
     if(index<0||index>limit)return;
     this.setupStep=step;
@@ -656,13 +663,15 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       const answer=await this.ha.callService("ps5_connect","check_direct",
         {entry_id:this.cfg.entry},undefined,true,true);
       const result=this.serviceResult(answer);
-      if(result?.needs_pairing||result?.reachable!==true){
+      if(result?.needs_pairing===true){
         status.textContent="Comprobando el ayudante; si falta, enviando PS5Upload a la consola…";
         const started=await this.ha.callService("ps5_connect","start_ps5upload",
           {entry_id:this.cfg.entry,confirmed:true},undefined,true,true);
         if(this.serviceResult(started)?.listening!==true)
           throw new Error("PS5Upload no empezó a responder");
       }
+      if(result?.reachable!==true&&!result?.needs_pairing)
+        throw new Error("PS5Upload no responde por AVA1. Comprueba que la consola esté encendida y vuelve a intentarlo.");
       if(result?.needs_pairing){
         status.textContent="Iniciando el emparejamiento con PS5Upload…";
         const begin=await this.ha.callService("ps5_connect","begin_ava_pairing",
@@ -683,8 +692,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
           throw new Error("La conexión AVA1 no quedó verificada");
       }
       await this.markAvaReady();
-    }catch{
-      status.textContent="No se pudo iniciar o verificar PS5Upload. Comprueba el cargador ELF, la red y vuelve a intentarlo.";
+    }catch(error){
+      status.textContent=this.serviceError(error,
+        "No se pudo verificar PS5Upload. Comprueba la conexión y vuelve a intentarlo.");
     }finally{button.disabled=false;button.classList.remove("loading");}
   }
   async finishAvaPairing(){
@@ -731,8 +741,16 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if(this.setupActive){
       if(!this.setupLoaded)this.renderSetupSteps();
       this.renderSetupSwitches();
-      if(!this.setupLoaded&&!this.setupLoading)void this.loadSetup();
-    }else if(view==="panel")void this.loadPanelPowerStatus(true);
+      if(this.setupStatusRetryPending&&this.avaOnline===false&&!this.setupLoading){
+        this.setupStatusRetryPending=false;void this.loadSetup(true,true);
+      }else if(this.setupRefreshPending&&this.avaOnline===true&&!this.setupLoading){
+        this.setupRefreshPending=false;void this.loadSetup(true);
+      }else if(!this.setupLoaded&&!this.setupLoading)void this.loadSetup();
+    }else if(view==="panel"){
+      void this.loadPanelPowerStatus(true);
+      if(this.profileOnline&&!this.profilesLoaded&&!this.profilesLoading)void this.loadUsers();
+      if(this.profileOnline&&!this.pinLoaded&&!this.pinPolling)void this.loadPinStatus();
+    }
   }
   syncAccess(ready,admin){
     if(this.panelReady===ready&&this.setupAdmin===admin)return;
@@ -846,7 +864,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       userSelect.append(this.setupOption(user.uid,user.name||user.uid_hex||"Usuario "+user.uid,!identifiable));
     }
     if(selectedUid!=null&&!(this.setupUsers||[]).some(user=>user.uid===selectedUid))
-      userSelect.append(this.setupOption(selectedUid,"Perfil guardado ya no disponible",true));
+      userSelect.append(this.setupOption(selectedUid,
+        this.avaOnline===false?"Perfil guardado · espera conexión con PS5Upload":
+          "Perfil guardado ya no disponible",true));
     userSelect.value=selectedUid==null?"":String(selectedUid);
     this.renderSelectedTitle();
     this.renderSetupSwitches(true);
@@ -1259,28 +1279,39 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       status.textContent="No se puede solicitar el PIN. Comprueba PS5Upload y la app local, o usa el emparejamiento manual.";
       return false;
     }
+    const generation=this.avaGeneration||0;
+    const generationIsCurrent=()=>generation===(this.avaGeneration||0)&&this.avaOnline===true;
+    this.generatedSetupPinGeneration=undefined;
+    this.q("#rp-pin").value="";
     this.rpGenerating=true;this.validateRemotePlay();
     status.textContent="Solicitando PIN a la consola…";
     try{
       const answer=await this.ha.callService("ps5_connect","generate_pin",
         {entry_id:this.cfg.entry,check_account:true},undefined,true,true);
+      if(!generationIsCurrent())throw new Error("PS5Upload disconnected during PIN generation");
       let result=this.serviceResult(answer);
       for(let attempt=0;attempt<10&&!/^[0-9]{8}$/.test(result?.pin||"");attempt++){
         if(["failed","timeout"].includes(result?.state))
           throw new Error("La consola rechazó o expiró el PIN");
         status.textContent="Esperando el PIN de la consola…";
         await new Promise(resolve=>setTimeout(resolve,1500));
+        if(!generationIsCurrent())throw new Error("PS5Upload disconnected while waiting for PIN");
         const poll=await this.ha.callService("ps5_connect","pin_status",
           {entry_id:this.cfg.entry,check_account:true},undefined,true,true);
+        if(!generationIsCurrent())throw new Error("PS5Upload disconnected while reading PIN");
         result=this.serviceResult(poll);
+        if(result?.available===false||result?.state==="unavailable")
+          throw new Error("PS5Upload is offline");
       }
       if(!/^[0-9]{8}$/.test(result?.pin||""))throw new Error("PIN no disponible");
+      if(!generationIsCurrent())throw new Error("PS5Upload disconnected before PIN could be used");
       if(result.account_matches===false){
         this.q("#rp-pin").value="";
         status.textContent="PS5Upload indica otra cuenta para este PIN. Abre el perfil elegido en la PS5 y genera un PIN nuevo.";
         return false;
       }
       this.q("#rp-pin").value=result.pin;
+      this.generatedSetupPinGeneration=generation;
       status.textContent=output?"PIN recibido. Registrando Uso a distancia…":
         "PIN recibido. Comprueba el código de acceso y empareja Uso a distancia.";
       return true;
@@ -1295,6 +1326,13 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     const button=this.q("#pair-remote-play"),status=output||this.q("#rp-status");
     if(button.disabled){
       status.textContent="No se puede registrar Uso a distancia. Revisa el PIN y el estado de la app local.";
+      return false;
+    }
+    if(this.generatedSetupPinGeneration!==undefined&&
+      this.generatedSetupPinGeneration!==(this.avaGeneration||0)){
+      this.q("#rp-pin").value="";
+      this.generatedSetupPinGeneration=undefined;
+      status.textContent="PS5Upload se desconectó. Genera un PIN nuevo antes de emparejar.";
       return false;
     }
     const manual=this.equipmentStored?.has_jailbreak===false;
@@ -1647,8 +1685,17 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       noJailbreak?(saved?.switch_configured?"Enchufe guardado":"Enchufe pendiente"):
       !count?"Sin guardar":changed?"Cambios sin guardar":count+" de 3 guardadas";
   }
-  async loadSetup(force=false){
+  showSetupAvaOffline(){
+    this.setupUsers=[];this.setupLoaded=true;
+    this.renderSetup();
+    this.setupStep=this.suggestedSetupStep();this.renderSetupSteps();
+    this.q("#setup-notice").textContent=
+      "Los perfiles y aplicaciones estarán disponibles cuando PS5Upload esté conectado.";
+  }
+  async loadSetup(force=false,offlineRecovery=false){
     if(!this.ha?.user?.is_admin||this.setupLoading||(this.setupLoaded&&!force))return;
+    let generation=this.avaGeneration||0;
+    let statusLoaded=false;
     this.setupLoading=true;
     this.setupLoaded=false;
     this.catalogRequestId=(this.catalogRequestId||0)+1;
@@ -1660,10 +1707,22 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     try{
       const data={entry_id:this.cfg.entry};
       const stored=await this.ha.callService("ps5_connect","setup_status",data,undefined,true,true);
+      statusLoaded=true;
+      const disconnectedDuringRequest=generation!==(this.avaGeneration||0)&&
+        this.avaOnline===false;
+      if(generation!==(this.avaGeneration||0)&&!disconnectedDuringRequest){
+        this.setupRefreshPending=true;
+        return;
+      }
+      if(disconnectedDuringRequest)this.setupRefreshPending=false;
       const selection=this.serviceResult(stored);
       this.externalSwitchIds=Array.isArray(selection?.external_switch_ids)?
         selection.external_switch_ids.filter(id=>typeof id==="string"&&id.startsWith("switch.")):null;
       this.hostConnection=selection?.host_connection||"unavailable";
+      const avaOnline=!disconnectedDuringRequest&&selection?.ava_online===true;
+      if(this.avaOnline!==avaOnline)this.avaGeneration=(this.avaGeneration||0)+1;
+      this.avaOnline=avaOnline;
+      generation=this.avaGeneration||0;
       this.remotePlayAvailable=selection?.remote_play_available===true;
       this.restWakeAvailable=selection?.rest_wake_available===true;
       this.consoleState=selection?.console_state||"unknown";
@@ -1738,20 +1797,55 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
             "Empareja PS5Upload después de liberar la consola para cargar perfiles y aplicaciones.":"";
         return;
       }
-      const users=await this.ha.callService("ps5_connect","users",data,undefined,true,true);
-      const profileData=this.serviceResult(users);
-      if(!Array.isArray(profileData?.users))throw new Error("Perfiles incompletos");
       this.setupStored={uid:Number.isInteger(selection?.uid)?selection.uid:null,
         title_id:typeof selection?.title_id==="string"?selection.title_id:null,
         switch_entity_id:typeof selection?.switch_entity_id==="string"?selection.switch_entity_id:"",
         switch_configured:selection?.switch_configured===true};
       this.setupChoice={...this.setupStored};
+      if(!this.avaOnline){
+        this.showSetupAvaOffline();
+        return;
+      }
+      const users=await this.ha.callService("ps5_connect","users",data,undefined,true,true);
+      if(generation!==(this.avaGeneration||0)){
+        if(this.avaOnline===false&&this.equipmentStored?.has_jailbreak===true&&this.setupStored){
+          this.setupRefreshPending=false;
+          this.setupChoice={...this.setupStored};
+          this.showSetupAvaOffline();
+        }else this.setupRefreshPending=true;
+        return;
+      }
+      const profileData=this.serviceResult(users);
+      if(profileData?.available===false){
+        if(this.avaOnline!==false)this.avaGeneration=(this.avaGeneration||0)+1;
+        this.avaOnline=false;
+        this.setupRefreshPending=true;
+        this.showSetupAvaOffline();
+        return;
+      }
+      if(!Array.isArray(profileData?.users))throw new Error("Perfiles incompletos");
       this.setupUsers=profileData.users;
       this.setupLoaded=true;
       this.renderSetup();
       this.setupStep=this.suggestedSetupStep();this.renderSetupSteps();
       this.q("#setup-notice").textContent="";
     }catch(error){
+      if(generation!==(this.avaGeneration||0)){
+        if(this.avaOnline===false&&this.setupActive){
+          this.setupRefreshPending=false;
+          if(statusLoaded&&this.equipmentStored?.has_jailbreak===true&&this.setupStored){
+            this.setupChoice={...this.setupStored};
+            this.showSetupAvaOffline();
+          }else if(!statusLoaded&&!offlineRecovery){
+            this.setupStatusRetryPending=true;
+          }else{
+            this.setupStep="equipment";this.renderSetupSteps();
+            this.q("#setup-notice").textContent=
+              "No se pudieron recuperar los ajustes guardados mientras PS5Upload está desconectado. Pulsa Actualizar datos para reintentarlo.";
+          }
+        }else this.setupRefreshPending=true;
+        return;
+      }
       this.hostConnection="unavailable";
       this.remotePlaySessionVerified=false;
       this.setupLoaded=false;this.setupCatalogComplete=false;
@@ -1759,6 +1853,13 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         "No se pudo cargar la configuración. Comprueba la conexión y pulsa Actualizar datos.");
     }finally{
       this.setupLoading=false;this.q("#refresh-setup").disabled=false;this.validateSetup();
+      if(this.setupStatusRetryPending&&this.setupActive&&this.avaOnline===false){
+        this.setupStatusRetryPending=false;
+        queueMicrotask(()=>void this.loadSetup(true,true));
+      }else if(this.setupRefreshPending&&this.setupActive&&this.avaOnline===true){
+        this.setupRefreshPending=false;
+        queueMicrotask(()=>void this.loadSetup(true));
+      }
     }
   }
   renderLibraryScan(){
@@ -1829,6 +1930,11 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   async loadCatalog(force=false){
     if(!this.ha?.user?.is_admin||this.equipmentStored?.has_jailbreak!==true||
       !this.setupLoaded||this.catalogLoading||(this.catalogLoaded&&!force))return;
+    if(this.avaOnline!==true){
+      this.q("#save-title-status").textContent=
+        "Las aplicaciones estarán disponibles cuando PS5Upload esté conectado.";
+      return;
+    }
     const requestId=++this.catalogRequestId;
     this.catalogLoading=true;this.setupCatalogComplete=false;
     this.q("#save-title-status").textContent="Leyendo aplicaciones instaladas…";
@@ -1838,6 +1944,16 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         {entry_id:this.cfg.entry},undefined,true,true);
       if(requestId!==this.catalogRequestId)return;
       const catalog=this.serviceResult(answer);
+      if(catalog?.available===false){
+        if(this.avaOnline!==false)this.avaGeneration=(this.avaGeneration||0)+1;
+        this.avaOnline=false;
+        this.setupRefreshPending=true;
+        this.setupTitles=[];this.catalogLoaded=false;this.setupCatalogComplete=false;
+        this.q("#save-title-status").textContent=
+          "Las aplicaciones estarán disponibles cuando PS5Upload esté conectado.";
+        this.renderSetup();this.renderSetupSteps();
+        return;
+      }
       if(!Array.isArray(catalog?.titles))throw new Error("Catálogo incompleto");
       this.setupCatalogComplete=catalog.incomplete===false&&catalog.registered_unavailable===false;
       this.setupTitles=catalog.titles.filter(item=>!item.system&&item.title_id!=="PSUP00001")
@@ -1998,25 +2114,65 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     if (this.menu) { this.menu.hass=ha; this.menu.narrow=this.mobile; }
     const p=ha.states[this.cfg.player], s=ha.states[this.cfg.library], r=ha.states[this.cfg.recent];
     const ready=ha.states[this.cfg.setup]?.state==="ready";
+    const reportedAvaOnline=s?.attributes?.ava_online===true;
+    const avaChanged=this.avaOnline!==reportedAvaOnline;
+    const avaRecovered=this.avaOnline===false&&reportedAvaOnline;
+    if(avaChanged){
+      this.avaGeneration=(this.avaGeneration||0)+1;
+      if(this.setupLoaded||this.setupLoading)this.setupRefreshPending=true;
+      if(!reportedAvaOnline&&this.avaOnline===true){
+        this.avaOnline=false;
+        this.setupRefreshPending=false;
+        this.catalogRequestId=(this.catalogRequestId||0)+1;
+        this.catalogLoading=false;this.catalogLoaded=false;
+        this.setupCatalogComplete=false;this.setupTitles=[];this.setupUsers=[];
+        this.profiles=null;this.profilesLoaded=false;this.pin=null;this.pinLoaded=false;
+        this.q("#users").replaceChildren();this.renderPin();
+        if(this.setupActive&&this.equipmentStored?.has_jailbreak===true){
+          if(this.setupStored){
+            this.setupChoice={...this.setupStored};
+            this.showSetupAvaOffline();
+          }else{
+            this.setupStep="equipment";this.renderSetupSteps();
+            this.q("#setup-notice").textContent=
+              "PS5Upload se desconectó. Se recuperarán los ajustes guardados sin leer perfiles mientras siga sin conexión.";
+          }
+        }else if(this.equipmentStored?.has_jailbreak===true){
+          this.setupLoaded=false;
+          this.setupStatusRetryPending=true;
+        }
+        if(this.generatedSetupPinGeneration!==undefined&&
+          this.generatedSetupPinGeneration!==this.avaGeneration){
+          this.q("#rp-pin").value="";
+          this.generatedSetupPinGeneration=undefined;
+        }
+      }
+    }
+    this.avaOnline=reportedAvaOnline;
     this.online=!!p && !["unknown","unavailable","off"].includes(p.state);
     this.syncAccess(ready,ha.user?.is_admin===true);
     if(this.setupActive)this.renderSetupSwitches();
+    if(this.setupActive&&avaRecovered){
+      if(this.setupLoading)this.setupRefreshPending=true;
+      else{this.setupRefreshPending=false;void this.loadSetup(true);}
+    }
     const startState=this.cfg.start_button?ha.states[this.cfg.start_button]:null;
     if(ready&&!this.setupActive&&ha.user?.is_admin)void this.loadPanelPowerStatus();
     const signature=[p,s,r,startState,ha.user?.is_admin,ready];
-    if(this.last && signature.every((e,i)=>this.last[i]===e))return;
+    if(this.last && !avaChanged && signature.every((e,i)=>this.last[i]===e))return;
     this.last=signature;
     if(this.setupActive)this.validateSetup();
     if(!ready)return;
-    this.profileOnline=this.online && !!s?.attributes?.profiles_available && !!ha.user?.is_admin;
+    this.profileOnline=this.online && this.avaOnline &&
+      !!s?.attributes?.profiles_available && !!ha.user?.is_admin;
     if(!this.profileOnline && this.wasProfileOnline){
       this.profiles=null;this.profilesLoaded=false;this.pin=null;this.pinLoaded=false;
       this.q("#users").replaceChildren();this.renderPin();
     }
     this.wasProfileOnline=this.profileOnline;
     this.q("#accounts").hidden=!this.profileOnline;
-    if(this.profileOnline && !this.profilesLoaded && !this.profilesLoading)void this.loadUsers();
-    if(this.profileOnline && !this.pinLoaded && !this.pinPolling)void this.loadPinStatus();
+    if(this.profileOnline&&!this.setupActive&& !this.profilesLoaded && !this.profilesLoading)void this.loadUsers();
+    if(this.profileOnline&&!this.setupActive&& !this.pinLoaded && !this.pinPolling)void this.loadPinStatus();
     const console_version=s?.attributes?.console_version;
     const status=this.q("#status");
     status.className=this.online?"":"off";
@@ -2359,29 +2515,49 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     return detail?`${fallback} ${detail}`:fallback;
   }
   async loadPinStatus(){
-    if(!this.profileOnline||this.pinPolling)return;
+    if(this.setupActive||!this.profileOnline||this.pinPolling)return;
+    const generation=this.avaGeneration||0;
     this.pinPolling=true;
     try{
       const answer=await this.ha.callService("ps5_connect","pin_status",
         {entry_id:this.cfg.entry},undefined,true,true);
-      this.setPin(this.serviceResult(answer));this.pinLoaded=true;
+      if(generation!==(this.avaGeneration||0)||!this.profileOnline)return;
+      const result=this.serviceResult(answer);
+      this.setPin(result);this.pinLoaded=result?.available!==false;
       this.lastPinPoll=Date.now();
-    }catch{}finally{this.pinPolling=false;}
+    }catch{}finally{
+      this.pinPolling=false;
+      if(generation!==(this.avaGeneration||0)&&this.profileOnline&&!this.setupActive&&
+        !this.pinLoaded)void this.loadPinStatus();
+    }
   }
   async loadUsers(force=false){
-    if(!this.profileOnline||this.profilesLoading)return;
+    if(this.setupActive||!this.profileOnline||this.profilesLoading)return;
     if(this.profilesLoaded&&!force)return;
+    const generation=this.avaGeneration||0;
     this.profilesLoading=true;
     const target=this.q("#users");
     target.replaceChildren(this.node("p","Leyendo usuarios de la consola…","muted"));
     try{
       const answer=await this.ha.callService("ps5_connect","users",{entry_id:this.cfg.entry},undefined,true,true);
+      if(generation!==(this.avaGeneration||0)||!this.profileOnline)return;
       const result=this.serviceResult(answer);
+      if(result?.available===false){
+        this.profilesLoaded=false;
+        target.replaceChildren(this.node("p","Perfiles disponibles cuando PS5Upload esté conectado.","muted"));
+        return;
+      }
       if(!Array.isArray(result?.users))throw new Error("Respuesta de usuarios incompleta");
       this.profiles=result.users;this.profilesLoaded=true;
       this.renderUsers();
-    }catch(error){target.replaceChildren(this.node("p","No se pudieron leer los usuarios. Pulsa Actualizar para repetir.","muted"));}
-    finally{this.profilesLoading=false;}
+    }catch(error){
+      if(generation===(this.avaGeneration||0)&&this.profileOnline)
+        target.replaceChildren(this.node("p","No se pudieron leer los usuarios. Pulsa Actualizar para repetir.","muted"));
+    }finally{
+      this.profilesLoading=false;
+      if(generation!==(this.avaGeneration||0)&&this.profileOnline&&!this.setupActive&&
+        !this.profilesLoaded)void this.loadUsers();
+    }
   }
   renderUsers(){
     const target=this.q("#users"),rows=this.profiles||[];
@@ -2423,11 +2599,14 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   }
   async generatePin(){
     if(this.busy||!this.profileOnline)return;
+    const generation=this.avaGeneration||0;
     this.busy=true;const msg=this.q("#notice"),button=this.q("#generate-pin");button.disabled=true;
     try{
       msg.textContent="Solicitando PIN a la consola…";
       const answer=await this.ha.callService("ps5_connect","generate_pin",
         {entry_id:this.cfg.entry},undefined,true,true);
+      if(generation!==(this.avaGeneration||0)||this.avaOnline!==true||!this.profileOnline)
+        throw new Error("PS5Upload disconnected during PIN generation");
       this.setPin(this.serviceResult(answer));
       msg.textContent="PIN de Remote Play generado.";
     }catch{msg.textContent="No se pudo confirmar el PIN. Comprueba la consola antes de repetir.";}
@@ -2447,17 +2626,25 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     }else if(state==="paired")target.append(this.node("span","Dispositivo emparejado."));
     else if(state==="failed")target.append(this.node("span",this.pin.err||"No se pudo generar el PIN."));
     else if(state==="timeout")target.append(this.node("span","El PIN expiró."));
+    else if(state==="unavailable")target.append(this.node("span","PS5Upload no está conectado."));
     else target.append(this.node("span","Sin PIN activo."));
   }
   tickPin(){
-    if(!this.profileOnline||!this.pin)return;
+    if(this.setupActive||!this.profileOnline||!this.pin)return;
+    const generation=this.avaGeneration||0;
     this.renderPin();
     if(document.hidden||!["waiting","starting"].includes(this.pin.state))return;
     if(Date.now()-(this.lastPinPoll||0)<5000||this.pinPolling)return;
     this.lastPinPoll=Date.now();this.pinPolling=true;
     this.ha.callService("ps5_connect","pin_status",{entry_id:this.cfg.entry},undefined,true,true)
-      .then(answer=>this.setPin(this.serviceResult(answer)))
-      .catch(()=>{}).finally(()=>{this.pinPolling=false});
+      .then(answer=>{
+        if(generation===(this.avaGeneration||0)&&this.profileOnline&&!this.setupActive)
+          this.setPin(this.serviceResult(answer));
+      }).catch(()=>{}).finally(()=>{
+        this.pinPolling=false;
+        if(generation!==(this.avaGeneration||0)&&this.profileOnline&&!this.setupActive&&
+          !this.pinLoaded)void this.loadPinStatus();
+      });
   }
   allowed(id){
     if(!this.online||id.startsWith("NPXS")||id==="PSUP00001")return false;

@@ -18,7 +18,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import EngineError
 from .ava_client import ACTIONS, AvaClient
 from .ava_onboarding import PairingManager
-from .ava_wire import PairingError
+from .ava_wire import AvaTransportError, PairingError
 from .catalog import retain_titles
 from .cleanup import RECENT_PREFIX, remove_entry_data
 from .covers import fetch_icon, missing_icons, save_icon
@@ -45,6 +45,13 @@ class Coordinator(DataUpdateCoordinator):
                          update_interval=timedelta(seconds=30))
         self.engine = engine
         self.console_state = "unknown"
+        self.console_state_generation = 0
+        self.ava_online = False
+        self.ava_generation = 0
+        self.ava_verified_state_generation = None
+        self.ava_failures = 0
+        self.next_ava_probe = 0
+        self.ava_read_lock = asyncio.Lock()
         self.users = []
         self.foreground_uid = 0
         self.next_user_scan = 0
@@ -84,6 +91,102 @@ class Coordinator(DataUpdateCoordinator):
         self.cover_revision = 0
         self.retry_icons = {}
         self.art_folder = hass.config.path("www", "ps5_connect")
+
+    def mark_ava_online(self):
+        self.ava_failures = 0
+        self.next_ava_probe = 0
+        if self.console_state in ("off", "rest"):
+            self.ava_verified_state_generation = getattr(self, "console_state_generation", 0)
+        else:
+            self.ava_verified_state_generation = None
+        changed = not self.ava_online
+        if changed:
+            self.ava_generation += 1
+        self.ava_online = True
+        if getattr(self, "library", None) and self.library.get("stale"):
+            self.next_scan = 0
+        if changed:
+            self.async_update_listeners()
+
+    def mark_ava_offline(self, *, failed=True):
+        data = getattr(self, "data", None)
+        users = getattr(self, "users", None)
+        library = getattr(self, "library", None)
+        changed = self.ava_online or self.foreground_uid != 0 or bool(data) or bool(users)
+        self.ava_generation = getattr(self, "ava_generation", 0) + 1
+        self.ava_online = False
+        self.ava_verified_state_generation = None
+        self.foreground_uid = 0
+        self.data = []
+        self.users = []
+        self.next_scan = 0
+        self.next_user_scan = 0
+        options = getattr(getattr(self, "config_entry", None), "options", {})
+        if (options.get("setup_has_jailbreak") is not False and library
+                and library.get("source") != "remote_play"):
+            changed |= library.get("available") is not False or not library.get("stale")
+            self.library = self.unavailable_library(library)
+        task = getattr(self, "cover_task", None)
+        if task and not task.done() and task is not asyncio.current_task():
+            task.cancel()
+        if failed:
+            self.ava_failures += 1
+            delay = min(30 * 2 ** min(self.ava_failures - 1, 4), 300)
+            self.next_ava_probe = monotonic() + delay
+        if changed:
+            self.async_update_listeners()
+
+    async def async_ava_read(self, operation, *, force=False, propagate=False):
+        """Serialize AVA1 reads and discard queued probes after a disconnect."""
+        async with self.ava_read_lock:
+            if not self.ava_route_enabled() or (not force and not self.ava_probe_allowed()):
+                self.mark_ava_offline(failed=False)
+                if propagate:
+                    raise AvaTransportError("AVA1 retry is deferred after a disconnect")
+                return False, None
+            generation = getattr(self, "ava_generation", 0)
+            try:
+                result = await operation()
+            except AvaTransportError:
+                self.mark_ava_offline()
+                if propagate:
+                    raise
+                return False, None
+            if (generation != getattr(self, "ava_generation", 0)
+                    or not self.ava_route_enabled()
+                    or (not force and not self.ava_probe_allowed())):
+                self.mark_ava_offline(failed=False)
+                if propagate:
+                    raise AvaTransportError("AVA1 disconnected during the request")
+                return False, None
+            if force:
+                self.next_scan = 0
+                self.next_user_scan = 0
+            self.mark_ava_online()
+            return True, result
+
+    def ava_probe_allowed(self):
+        asleep = self.console_state in ("off", "rest")
+        state_generation = getattr(self, "console_state_generation", 0)
+        verified_while_asleep = (
+            self.ava_online
+            and getattr(self, "ava_verified_state_generation", None) == state_generation)
+        return (self.ava_route_enabled()
+                and (not asleep or verified_while_asleep)
+                and (self.ava_online or monotonic() >= self.next_ava_probe))
+
+    def ava_route_enabled(self):
+        options = getattr(getattr(self, "config_entry", None), "options", {})
+        return options.get("setup_has_jailbreak") is not False
+
+    @staticmethod
+    def unavailable_library(library):
+        result = dict(library or {})
+        result["titles"] = (result.get("titles")
+                            if isinstance(result.get("titles"), list) else [])
+        result.update(available=False, reason="ava_unreachable",
+                      stale=bool(library), incomplete=True)
+        return result
 
     async def recent_games(self, user_id, titles):
         """Persist at most 20 titles per HA user, removable with this entry."""
@@ -230,8 +333,12 @@ class Coordinator(DataUpdateCoordinator):
             for title_id in missing:
                 if monotonic() < self.retry_icons.get(title_id, 0):
                     continue
-                async with self.engine.connection() as session:
-                    png = await fetch_icon(session, title_id)
+                async def fetch():
+                    async with self.engine.connection() as session:
+                        return await fetch_icon(session, title_id)
+                available, png = await self.async_ava_read(fetch)
+                if not available:
+                    return
                 if png is None:
                     self.retry_icons[title_id] = monotonic() + 900
                     continue
@@ -245,9 +352,9 @@ class Coordinator(DataUpdateCoordinator):
 
     async def refresh_library(self, force=False):
         async with self.library_lock:
-            if not force and monotonic() < self.next_scan:
-                return self.library
             if self.config_entry.options.get("setup_has_jailbreak") is False:
+                if not force and monotonic() < self.next_scan:
+                    return self.library
                 profile = self.config_entry.options.get("setup_rp_profile")
                 if profile:
                     catalog = await self.hass.async_add_executor_job(
@@ -260,9 +367,17 @@ class Coordinator(DataUpdateCoordinator):
                 return self.library
             if self.engine is None:
                 raise EngineError("PS5Upload pairing is not complete")
-            current = await self.engine.games()
+            if not self.ava_probe_allowed():
+                self.mark_ava_offline(failed=False)
+                return self.unavailable_library(self.library)
+            if not force and monotonic() < self.next_scan:
+                return self.library
+            available, current = await self.async_ava_read(self.engine.games)
+            if not available:
+                return self.unavailable_library(self.library)
             previous = self.library if (self.library or {}).get("source") != "remote_play" else None
-            self.library = retain_titles(previous, current)
+            self.library = {**retain_titles(previous, current),
+                            "available": True, "stale": False}
             partial = bool(current.get("incomplete") or current.get("registered_unavailable"))
             self.next_scan = monotonic() + (15 if partial else 120)
             if not self.cover_task or self.cover_task.done():
@@ -273,12 +388,18 @@ class Coordinator(DataUpdateCoordinator):
             return self.library
 
     async def _async_update_data(self):
+        previous_state = self.console_state
         try:
             host = await self.hass.async_add_executor_job(
                 require_host_console, self.config_entry.data["console"])
             self.console_state = host.get("console_state", "unknown")
         except HostError:
             self.console_state = "unknown"
+        self.console_state_generation = getattr(self, "console_state_generation", 0) + 1
+        if self.console_state == "on" and previous_state != "on":
+            self.next_ava_probe = 0
+            self.next_user_scan = 0
+            self.next_scan = 0
 
         if self.config_entry.options.get("setup_has_jailbreak") is False:
             if monotonic() >= self.next_scan:
@@ -290,29 +411,43 @@ class Coordinator(DataUpdateCoordinator):
             return []
         if self.engine is None:
             # An unpaired entry is a normal, resumable onboarding state.
+            self.mark_ava_offline(failed=False)
+            return []
+        if self.console_state in ("off", "rest"):
+            self.mark_ava_offline(failed=False)
+            return []
+        if not self.ava_probe_allowed():
             return []
         try:
-            running = await self.engine.running()
+            available, running = await self.async_ava_read(self.engine.running)
         except EngineError as exc:
             self.next_scan = 0
             raise UpdateFailed(str(exc)) from exc
+        if not available:
+            self.next_scan = 0
+            return []
         if monotonic() >= self.next_user_scan:
             try:
-                profile_info = await self.engine.profile_info()
+                available, profile_info = await self.async_ava_read(self.engine.profile_info)
+                if not available:
+                    self.next_scan = 0
+                    return []
                 self.users = profile_users(profile_info)
                 uid = profile_info.get("uid")
                 self.foreground_uid = uid if isinstance(uid, int) else 0
                 self.next_user_scan = monotonic() + 300
             except EngineError as exc:
-                LOGGER.debug("Could not refresh PS5 users: %s", exc)
                 self.next_user_scan = monotonic() + 60
+                raise UpdateFailed(str(exc)) from exc
         if (monotonic() >= self.release_status.next_check
                 and (self.release_task is None or self.release_task.done())):
             self.release_task = self.config_entry.async_create_background_task(
                 self.hass, self.check_release(), "PS5 Connect release status")
         if monotonic() >= self.next_scan:
             try:
-                await self.refresh_library()
+                catalog = await self.refresh_library()
+                if catalog.get("available") is False:
+                    return []
             except EngineError as exc:
                 LOGGER.warning("Could not refresh library: %s", exc)
                 self.next_scan = monotonic() + 29
@@ -382,6 +517,7 @@ async def _async_register_services(hass):
         slow_launch = name == "launch" and entry.options.get("setup_has_jailbreak") is False
         if engine is None and not slow_launch and name not in (
                 "setup_status", "save_equipment", "save_switch", "list_games", "start_slow_scan", "slow_scan_status",
+                "users", "running_games",
                 "bluetooth_status", "verify_bluetooth", "start_bluetooth",
                 "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
                 "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "check_direct",
@@ -575,7 +711,15 @@ async def _async_register_services(hass):
                     raise HomeAssistantError(str(exc)) from exc
                 return result
             if name == "users":
-                return await users_with_avatars(engine)
+                if engine is None:
+                    return {"available": False, "reason": "needs_pairing",
+                            "users": [], "foreground_uid": 0}
+                available, result = await coordinator.async_ava_read(
+                    lambda: users_with_avatars(engine))
+                if not available:
+                    return {"available": False, "reason": "ava_unreachable",
+                            "users": [], "foreground_uid": 0}
+                return {"available": True, **result}
             if name == "setup_status":
                 available_switch_ids = external_switch_ids(
                     er.async_get(hass).entities.values())
@@ -613,6 +757,7 @@ async def _async_register_services(hass):
                 return {**setup_status(entry.options),
                         "host_connection": host_connection,
                         "ava_paired": engine is not None,
+                        "ava_online": coordinator.ava_online,
                         "console": entry.data["console"],
                         "remote_play_available": rp_available,
                         "library_scan_available": host_capabilities.get("library_scan") is True,
@@ -646,6 +791,8 @@ async def _async_register_services(hass):
                 options = {**entry.options,
                            "setup_has_jailbreak": selected["has_jailbreak"],
                            "setup_controller_type": selected["controller_type"]}
+                route_changed = (selected["has_jailbreak"]
+                                 != entry.options.get("setup_has_jailbreak"))
                 if selected["controller_type"] != entry.options.get("setup_controller_type"):
                     options.pop("setup_usb_controller", None)
                     options.pop("setup_bt_controller", None)
@@ -653,6 +800,8 @@ async def _async_register_services(hass):
                 if selected["has_jailbreak"] != entry.options.get("setup_has_jailbreak"):
                     options.pop("setup_rp_verified_profile", None)
                 hass.config_entries.async_update_entry(entry, options=options)
+                if route_changed:
+                    coordinator.mark_ava_offline(failed=False)
                 coordinator.next_scan = 0
                 coordinator.library = None
                 if selected["has_jailbreak"] is False:
@@ -676,10 +825,16 @@ async def _async_register_services(hass):
             if name == "save_title":
                 if entry.options.get("setup_has_jailbreak") is not True:
                     raise HomeAssistantError("Choose the jailbreak setup route first")
-                profiles = profile_users(await engine.profile_info())
+                if engine is None:
+                    raise HomeAssistantError("Pair PS5Upload before validating a title")
+                _, profile_info = await coordinator.async_ava_read(
+                    engine.profile_info, propagate=True)
+                profiles = profile_users(profile_info)
                 # The application step fetched and verified this inventory already.
                 # Reuse it within the coordinator's short refresh interval.
                 catalog = await coordinator.refresh_library()
+                if catalog.get("available") is False:
+                    raise HomeAssistantError("PS5Upload is unavailable; the catalog cannot be verified")
                 try:
                     validate_user_choice(entry.options.get("setup_uid"), profiles)
                     title_id = validate_title_choice(
@@ -692,8 +847,14 @@ async def _async_register_services(hass):
                                     "setup_title_name": chosen["title_name"]})
                 return {"title_id": title_id}
             if name == "save_setup":
-                profiles = profile_users(await engine.profile_info())
+                if engine is None:
+                    raise HomeAssistantError("Pair PS5Upload before saving setup")
+                _, profile_info = await coordinator.async_ava_read(
+                    engine.profile_info, propagate=True)
+                profiles = profile_users(profile_info)
                 catalog = await coordinator.refresh_library(force=True)
+                if catalog.get("available") is False:
+                    raise HomeAssistantError("PS5Upload is unavailable; setup cannot be verified")
                 try:
                     titles = verified_catalog_titles(catalog)
                     selected = validate_setup(
@@ -714,9 +875,16 @@ async def _async_register_services(hass):
                 )
                 return selected
             if name == "activate_account":
-                return await activate_user(engine, call.data["uid"])
+                if engine is None:
+                    raise HomeAssistantError("Pair PS5Upload before activating an account")
+                _, result = await coordinator.async_ava_read(
+                    lambda: activate_user(engine, call.data["uid"]), propagate=True)
+                return result
             if name == "prepare_user":
-                prepared = await prepare_user(engine, call.data["uid"])
+                if engine is None:
+                    raise HomeAssistantError("Pair PS5Upload before preparing a user")
+                _, prepared = await coordinator.async_ava_read(
+                    lambda: prepare_user(engine, call.data["uid"]), propagate=True)
                 hass.config_entries.async_update_entry(
                     entry, options={**entry.options, "setup_uid": prepared["user"]["uid"]})
                 return prepared
@@ -751,7 +919,9 @@ async def _async_register_services(hass):
                     if engine is None:
                         raise HomeAssistantError("PS5Upload is required to verify this console profile")
                     uid = entry.options.get("setup_uid")
-                    profiles = profile_users(await engine.profile_info())
+                    _, profile_info = await coordinator.async_ava_read(
+                        engine.profile_info, propagate=True)
+                    profiles = profile_users(profile_info)
                     try:
                         validate_user_choice(uid, profiles)
                     except ValueError as exc:
@@ -799,16 +969,26 @@ async def _async_register_services(hass):
                     await coordinator.async_request_refresh()
                 return removed
             if name in ("generate_pin", "pin_status"):
+                if engine is None:
+                    raise HomeAssistantError("Pair PS5Upload before reading Remote Play status")
                 uid = entry.options.get("setup_uid") if call.data.get("check_account") else None
-                action = generate_pin if name == "generate_pin" else read_pin_status
-                return await action(engine, uid=uid)
+                if name == "generate_pin":
+                    _, result = await coordinator.async_ava_read(
+                        lambda: generate_pin(engine, uid=uid), propagate=True)
+                    return result
+                available, result = await coordinator.async_ava_read(
+                    lambda: read_pin_status(engine, uid=uid))
+                if not available:
+                    return {"available": False, "reason": "ava_unreachable",
+                            "state": "unavailable"}
+                return {"available": True, **result}
             if name == "check_direct":
                 if engine is None:
                     return {"reachable": False, "version": None, "needs_pairing": True}
-                try:
-                    await engine.connect()
-                except (EngineError, ValueError):
-                    return {"reachable": False, "version": None}
+                available, _ = await coordinator.async_ava_read(engine.connect, force=True)
+                if not available:
+                    return {"reachable": False, "available": False,
+                            "reason": "ava_unreachable", "version": None}
                 return {"reachable": True, "version": engine.version}
             if name == "list_games":
                 return await coordinator.refresh_library(force=True)
@@ -874,8 +1054,7 @@ async def _async_register_services(hass):
                         async with coordinator.bootstrap_lock:
                             result["ps5upload"] = await start_ps5upload(
                                 async_get_clientsession(hass), entry.data["console"])
-                        if coordinator.engine is not None:
-                            await coordinator.async_request_refresh()
+                    await coordinator.async_request_refresh()
                     return result
                 except HostError as exc:
                     raise HomeAssistantError(str(exc)) from exc
@@ -926,16 +1105,23 @@ async def _async_register_services(hass):
                 except HostError as exc:
                     raise HomeAssistantError(str(exc)) from exc
             if name == "running_games":
-                return {"apps": await engine.running()}
+                if engine is None:
+                    return {"available": False, "reason": "needs_pairing", "apps": []}
+                available, apps = await coordinator.async_ava_read(engine.running)
+                if not available:
+                    return {"available": False, "reason": "ava_unreachable", "apps": []}
+                return {"available": True, "apps": apps}
             if name == "operations":
                 return {"version": engine.version, "transport": "ava1",
                         "operations": [item for item in ACTIONS
                                        if item.startswith(call.data.get("prefix", ""))]}
             if name == "power":
-                result = await engine.power(call.data["action"])
+                _, result = await coordinator.async_ava_read(
+                    lambda: engine.power(call.data["action"]), propagate=True)
             else:
                 action = {"stop": "kill"}.get(name, name)
-                result = await engine.control(action, call.data["title_id"])
+                _, result = await coordinator.async_ava_read(
+                    lambda: engine.control(action, call.data["title_id"]), propagate=True)
             await coordinator.async_request_refresh()
             return {"result": result} if call.return_response else None
         except (EngineError, PairingError) as exc:
