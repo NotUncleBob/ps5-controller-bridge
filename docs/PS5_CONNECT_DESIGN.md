@@ -170,3 +170,5 @@ Prueba de regresión sugerida: alta → eliminar la última entrada → reinstal
 - El asistente continúa de USB a verificación Bluetooth y no da el alta por terminada hasta verificar la identidad.
 
 La integración quedó en la versión 0.3.33. Las pruebas Python de PS5 Connect pasan excepto `test_bluetooth_address`, que requiere `fcntl` y no puede importarse en Windows; la suite JavaScript de PS5 Connect pasa completa. No se validó el envío del mando con hardware en esta ronda.
+
+En 0.3.34, el paso Bluetooth muestra la identidad DS4 extraída por USB aunque aún no tenga el registro de enlace de la PS5. Esa clave no está en las lecturas USB; un perfil incompleto no se puede verificar ni completar el alta. La interfaz explica que hace falta importar un perfil que incluya el registro. Prueba de regresión añadida para que no vuelva a ocultarse la identidad incompleta.

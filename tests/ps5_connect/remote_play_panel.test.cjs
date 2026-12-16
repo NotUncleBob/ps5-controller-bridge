@@ -549,3 +549,34 @@ test("saved USB pad resumes at Bluetooth verification before switch and requires
   p.controllerProfiles[0].has_record = true;
   assert.equal(p.suggestedSetupStep(), "bluetooth");
 });
+
+test("USB-extracted identity is visible but cannot be verified without the PS5 link record", () => {
+  const previousDocument = global.document;
+  global.document = {createElement: () => ({})};
+  try {
+    const p = wizard();
+    Object.assign(p, {setupStep: "bluetooth", setupActive: true,
+      equipmentStored: {controller_type: "dualshock4"}, usbController: "ds4-usb",
+      controllerProfilesAvailable: true, bluetoothAvailable: true,
+      controllerProfiles: [{name: "ds4-usb", type: "dualshock4", format: "ps5ctl",
+        has_record: false}], labControllerProfiles: []});
+    for (const id of ["#setup-controller", "#lab-controller"]) {
+      const select = p.q(id);
+      select.items = [];
+      select.replaceChildren = (...items) => { select.items = items; };
+      select.append = item => select.items.push(item);
+    }
+
+    p.renderSetupController();
+
+    const usbIdentity = p.q("#setup-controller").items.find(item => item.value === "ds4-usb");
+    assert(usbIdentity, "the identity read from USB should be shown to the user");
+    assert.equal(usbIdentity.disabled, true, "an incomplete identity must not be verifiable");
+    assert.match(usbIdentity.textContent, /USB.*registro.*pendiente/i);
+    assert.equal(p.q("#open-verify-controller").disabled, true);
+    assert.match(p.q("#controller-empty-status").textContent, /clave.*PS5/i);
+    assert.match(p.q("#controller-empty-status").textContent, /USB/i);
+  } finally {
+    global.document = previousDocument;
+  }
+});

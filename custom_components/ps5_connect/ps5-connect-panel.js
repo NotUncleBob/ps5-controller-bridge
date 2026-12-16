@@ -1387,6 +1387,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     const kind=this.equipmentStored?.controller_type;
     const rows=(this.controllerProfiles||[]).filter(row=>row.has_record&&["ps5ctl","bridge"].includes(row.format)&&
       (kind==="existing"||row.type===kind));
+    const usbIdentity=(this.controllerProfiles||[]).find(row=>row.name===this.usbController&&
+      row.type==="dualshock4"&&row.format==="ps5ctl"&&row.has_record===false);
     select.replaceChildren();
     const empty=document.createElement("option");empty.value="";
     empty.textContent="Elige una identidad";
@@ -1394,6 +1396,11 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     for(const row of rows){
       const option=document.createElement("option");option.value=row.name;
       option.textContent=row.name+" · "+(row.type==="dualsense"?"DualSense":"DualShock 4");
+      select.append(option);
+    }
+    if(usbIdentity){
+      const option=document.createElement("option");option.value=usbIdentity.name;option.disabled=true;
+      option.textContent=usbIdentity.name+" · USB · registro de enlace pendiente";
       select.append(option);
     }
     select.value=rows.some(row=>row.name===previous)?previous:rows.length===1?rows[0].name:"";
@@ -1428,6 +1435,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     emptyNote.hidden=rows.length>0||!bluetoothStage;
     emptyNote.textContent=this.controllerProfilesAvailable===false?
       "No se pudieron cargar las identidades. Pulsa Actualizar datos y vuelve a intentarlo.":
+      usbIdentity?"La identidad «"+usbIdentity.name+"» se extrajo por USB, pero falta la clave de enlace Bluetooth que guarda la PS5. El cable no permite leer esa clave; importa una identidad completa con su registro de enlace para verificarla.":
       "No hay una identidad Bluetooth guardada para este mando. Regístrala en PS5 Connect o impórtala aquí y vuelve a cargar los datos; el alta no se completará hasta verificarla.";
     if(usb){
       const model=kind==="dualsense"?"DualSense":"DualShock 4";
