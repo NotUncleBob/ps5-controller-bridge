@@ -38,8 +38,8 @@
     const entries = await ha.callWS({type: "config_entries/get", domain: "ps5_connect"});
     for (const entry of entries) {
       if (entry.domain !== "ps5_connect") continue;
+      if (entry.title === "PS5 Connect · " + ip) return entry;
       if (entry.state !== "loaded") {
-        if (entry.title === "PS5 Connect · " + ip) return entry;
         continue;
       }
       const result = await ha.callService("ps5_connect", "setup_status",

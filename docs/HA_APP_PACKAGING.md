@@ -1,8 +1,8 @@
 # Empaquetado de PS5 Connect para Home Assistant
 
-Al 15 de diciembre de 2026, la app 0.3.24 y la integración 0.3.31 están instaladas **como desarrollo local** en una instancia de HAOS. Core 2026.12.2 aceptó la configuración y volvió a iniciar. Lovelace sirve el recurso 0.3.31 y `/health` responde. El envío de botones Bluetooth no consulta DDP; el sondeo DDP del sensor de estado es independiente. La consola sigue sin responder por AVA1, así que el catálogo y los usuarios se limitan a las selecciones guardadas.
+Al 15 de diciembre de 2026, la app 0.3.24 y la integración 0.3.33 están instaladas **como desarrollo local** en una instancia de HAOS. Core 2026.12.2 aceptó la configuración y volvió a iniciar. Lovelace sirve el recurso 0.3.33 y `/health` responde. El envío de botones Bluetooth no consulta DDP; el sondeo DDP del sensor de estado es independiente. La consola sigue sin responder por AVA1, así que el catálogo y los usuarios se limitan a las selecciones guardadas.
 
-La [limpieza permanente](../custom_components/ps5_connect/README.md#desinstalación) se activa al eliminar la entrada. En este despliegue se verificó que el reinicio conserva los datos. La entrada real sigue instalada. Al actualizar el paquete YAML distribuido, hay que actualizar también las claves y la huella SHA-256 de `cleanup.py` para reconocer esa versión durante la desinstalación.
+La [limpieza permanente](../custom_components/ps5_connect/README.md#desinstalación) se activa al eliminar la entrada. En este despliegue se verificó que el reinicio conserva los datos. El paquete YAML se restaura desde la plantilla incluida con la integración y lleva una huella de contenido para que la limpieza reconozca la copia generada y conserve las modificaciones locales.
 
 ## Estructura actual
 

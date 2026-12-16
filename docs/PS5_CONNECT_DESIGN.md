@@ -133,3 +133,40 @@ Se considera terminada la fusión cuando un usuario nuevo puede completar el asi
 - Home Assistant Apps: https://contributors.home-assistant.io/apps/guides/repository/
 - Home Assistant Marketplace, estructura: https://contributors.home-assistant.io/marketplace/reference/repository-structure/
 - Home Assistant Marketplace, integraciones: https://contributors.home-assistant.io/marketplace/guides/integrations/
+
+## Hallazgos del alta limpia para la próxima ronda
+
+Durante el alta limpia en Home Assistant Core 2026.12.2, con integración 0.3.32 y app 0.3.24, se observaron estos fallos en la vista de configuración:
+
+- Al abrir el asistente pendiente, la vista llega a «Configuración > Equipamiento», pero muestra «No se pudo cargar la configuración. Comprueba la conexión y pulsa Actualizar datos».
+- «Guardar equipamiento» muestra «No se pudo guardar el equipamiento. Vuelve a intentarlo» y el frontend notifica `Action ps5_connect.save_equipment not found.`
+- «Actualizar datos» vuelve a notificar `Action ps5_connect.setup_status not found.`. Registrar/verificar las acciones del panel en la integración y su disponibilidad en el frontend antes de mostrar los controles; enseñar el error real cuando la llamada falle.
+- La página de entrada de la app también mostró «No se pudo abrir el asistente. Toca la consola para reintentar» junto con `Action ps5_connect.setup_status not found.`. Verificar el contrato app/integración y el reintento.
+- El seguimiento de logs capturó `ValueError: Config entry update listeners should not be used with OptionsFlowWithReload`. Determinar qué flujo de opciones lo provoca y corregirlo; todavía no está confirmado que cause los mensajes del asistente.
+- Durante el reinicio, Watchman avisó que faltaban automatizaciones `ps5_connect_*` referenciadas desde `packages/ps5_connect.yaml` y el dashboard. La limpieza eliminaba el paquete sin recrearlo al volver a instalar la entrada.
+- Mejora UX pendiente: cuando la configuración está en `pending`, abrir la vista PS5 Connect directamente en la configuración/asistente y dejar claro cómo retomarlo.
+
+Estos son apuntes para la próxima ronda de implementación. No se modificó código durante la prueba de alta.
+
+### Comparación de regresión con commits anteriores
+
+Revisión local de solo lectura contra `16e6595` (integración 0.3.32):
+
+1. **Servicios ausentes al reinstalar:** `0d0ec15` añadió en `custom_components/ps5_connect/cleanup.py` la eliminación de todos los servicios del dominio y del estado `hass.data[DOMAIN]` cuando se elimina la última entrada; su padre `b0300c5` aún no hacía esa limpieza. Los servicios se registran en `async_setup` (`custom_components/ps5_connect/__init__.py`), mientras `async_setup_entry` crea el coordinador, plataformas y panel, pero no vuelve a registrar servicios. Es una regresión del ciclo de vida confirmada. Explica `Action ... not found` si se reinstala la entrada en el mismo proceso Core; un reinicio completo debe restaurar el registro si la integración carga correctamente.
+2. **Carga durante alta pendiente:** `27d3d8b` cambió el flujo inicial para aceptar solo la IP de consola y el coordinador reporta `UpdateFailed` si aún no hay emparejamiento PS5Upload/AVA1. El emparejamiento ausente es normal durante esa etapa; este error no explica que falten acciones del dominio.
+3. **Guardar opciones de HA:** `ece5998` introdujo `OptionsFlowWithReload`; `1f65b0b` agregó además un `add_update_listener` a `SetupState` en `sensor.py`. Esa combinación es incompatible y coincide con `ValueError: Config entry update listeners should not be used with OptionsFlowWithReload`. Es independiente del servicio del botón «Guardar equipamiento» del asistente.
+4. **Automatizaciones y scripts:** `0d0ec15` añadió `homeassistant/ps5_connect.yaml`; la limpieza de la última entrada lo elimina junto con sus entidades, pero la integración no lo regenera al reinstalar. Los avisos de Watchman tras reiniciar son compatibles con entidades referenciadas que faltan, aunque Watchman por sí solo no demuestra si el archivo está ausente o conserva referencias previas.
+5. **Errores poco accionables:** desde `27d3d8b`, los `catch` del panel convierten cualquier fallo de `setup_status`/`save_equipment` en mensajes genéricos de conexión o reintento. `6591a02` añadió otra llamada a `setup_status` al abrir desde la app, cuya navegación tampoco distingue una entrada `pending`.
+
+Prueba de regresión sugerida: alta → eliminar la última entrada → reinstalar y agregar sin reiniciar Core → verificar servicios y guardar equipamiento → reiniciar y repetir. La prueba automatizada ahora simula la retirada y reinstalación de los servicios, valida el estado pendiente, verifica la ausencia del listener duplicado y regenera/reconoce el paquete sin pisar ediciones locales.
+
+### Correcciones TDD aplicadas · 15 de diciembre de 2026
+
+- Los servicios se registran de forma idempotente en `async_setup` y `async_setup_entry`. La limpieza compartida conserva el registro y `hass.data` al quitar una entrada si quedan otras activas; al quitar la última elimina ambos.
+- La falta de emparejamiento PS5Upload deja la entidad en estado pendiente, sin lanzar `UpdateFailed` en cada actualización.
+- `SetupState` ya no agrega un listener de actualización a `OptionsFlowWithReload`; Home Assistant recarga la entrada al guardar opciones.
+- Al cargar una entrada, la integración genera `/config/packages/ps5_connect.yaml` con los `entity_id` actuales y recarga la configuración YAML. Reconoce y actualiza solo paquetes generados; si detecta modificaciones locales, los conserva.
+- El panel incluye el mensaje de error del servicio en «Guardar equipamiento» y «Actualizar datos». El ingress usa el título de una entrada pendiente para abrir su panel sin depender de `setup_status`.
+- El asistente continúa de USB a verificación Bluetooth y no da el alta por terminada hasta verificar la identidad.
+
+La integración quedó en la versión 0.3.33. Las pruebas Python de PS5 Connect pasan excepto `test_bluetooth_address`, que requiere `fcntl` y no puede importarse en Windows; la suite JavaScript de PS5 Connect pasa completa. No se validó el envío del mando con hardware en esta ronda.

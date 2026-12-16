@@ -40,7 +40,8 @@ def remote_command_method():
 def bluetooth_service_handler():
     tree = ast.parse(INIT_SOURCE.read_text(encoding="utf-8"))
     setup = next(node for node in tree.body
-                 if isinstance(node, ast.AsyncFunctionDef) and node.name == "async_setup")
+                 if isinstance(node, ast.AsyncFunctionDef)
+                 and node.name == "_async_register_services")
     handler = next(node for node in setup.body
                    if isinstance(node, ast.AsyncFunctionDef) and node.name == "handle")
     host_error = type("HostError", (ValueError,), {})

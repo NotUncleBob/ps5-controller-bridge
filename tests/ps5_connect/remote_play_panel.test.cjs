@@ -91,6 +91,9 @@ function dashboardWizard() {
   Object.assign(p.cfg, {player: "media_player.console", library: "sensor.games",
     setup: "sensor.setup", art: "/ps5-connect-art", start_button: null, dashboard});
   p.setupStep = "switch";
+  p.setupActive = true;
+  p.controllerComplete = () => true;
+  p.ha.states = {};
   p.validateSetup = () => {};
   p.suggestedSetupStep = () => "summary";
   p.ha.callService = async () => ({response: {switch_entity_id: "", dashboard_ready: true}});
@@ -322,11 +325,40 @@ test("the daily Lovelace view has no tabs, the standalone wizard retains its nav
   for (const standalone of [true, false]) {
     const {p} = dashboardWizard();
     if (!standalone) delete p.cfg.dashboard;
+    p.setupActive = false;
     p.showView = view => { p.view = view; };
     p.syncAccess(true, true);
     assert.equal(p.view, "panel");
     assert.equal(p.q("#main-tabs").hidden, !standalone);
   }
+});
+
+test("saving equipment exposes the missing service error for diagnosis", async () => {
+  const p = wizard();
+  p.validateEquipment = () => {};
+  p.q("#equipment-jailbreak").value = "yes";
+  p.q("#equipment-controller").value = "dualshock4";
+  p.ha.callService = async () => {
+    throw new Error("Action ps5_connect.save_equipment not found.");
+  };
+
+  await p.saveEquipment();
+
+  assert.match(p.q("#equipment-notice").textContent,
+    /Action ps5_connect\.save_equipment not found/);
+});
+
+test("refreshing setup exposes the missing status service error for diagnosis", async () => {
+  const p = wizard();
+  p.validateSetup = () => {};
+  p.ha.callService = async () => {
+    throw new Error("Action ps5_connect.setup_status not found.");
+  };
+
+  await p.loadSetup(true);
+
+  assert.match(p.q("#setup-notice").textContent,
+    /Action ps5_connect\.setup_status not found/);
 });
 
 test("the plug picker prioritizes connected console switches and preserves the selection", () => {
@@ -476,12 +508,12 @@ test("USB step waits for the configured model and preserves saved Bluetooth veri
   delete panel.q("#usb-status").textContent;
   models = ["dualshock4"];
   await panel.checkControllerUSB();
-  assert.equal(panel.setupStep, "switch");
+  assert.equal(panel.setupStep, "bluetooth");
   assert.equal(panel.usbPrepared(), true);
-  assert.equal(panel.controllerStepReady(), true);
+  assert.equal(panel.controllerStepReady(), false);
   assert.equal(panel.controllerComplete(), false);
   assert.equal(panel.equipmentStored.controller_type, "dualshock4");
-  assert(!panel.setupSteps().some(([name]) => name === "bluetooth"));
+  assert(panel.setupSteps().some(([name]) => name === "bluetooth"));
   panel.setupStep = "controller";
   panel.renderSetupController();
   assert.equal(panel.q("#controller-usb").hidden, true);
@@ -498,16 +530,16 @@ test("USB step waits for the configured model and preserves saved Bluetooth veri
   assert.deepEqual(loads, [...Array(4).fill("controller_usb_status"), "prepare_controller_usb"]);
 });
 
-test("saved USB pad resumes at switch, keeps Bluetooth pending and requires a matching profile", () => {
+test("saved USB pad resumes at Bluetooth verification before switch and requires a matching profile", () => {
   const p = wizard();
   Object.assign(p, {equipmentStored: {controller_type: "dualshock4", has_jailbreak: true},
     setupCatalogComplete: true, titleNameSaved: true, setupTitles: [{title_id: "app"}],
     remotePlayProfile: "user_7", remotePlayReady: true, usbController: "ds4-usb",
     controllerProfiles: [{type: "dualshock4", name: "ds4-usb", has_record: false, format: "ps5ctl"}]});
   p.setupChoice.title_id = p.setupStored.title_id = "app";
-  assert.equal(p.suggestedSetupStep(), "switch");
+  assert.equal(p.suggestedSetupStep(), "bluetooth");
   p.setupStored.switch_configured = true;
-  assert.equal(p.suggestedSetupStep(), "summary");
+  assert.equal(p.suggestedSetupStep(), "bluetooth");
   p.renderSummaryPowerTest();
   assert(p.q("#setup-start").hidden);
   assert(p.q("#setup-test-instructions").hidden);

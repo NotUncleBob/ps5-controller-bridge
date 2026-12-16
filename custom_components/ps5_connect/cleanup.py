@@ -1,6 +1,5 @@
 """Permanent removal of PS5 Connect. Never called on reload or disable."""
 
-from hashlib import sha256
 import json
 import logging
 from pathlib import Path
@@ -13,14 +12,14 @@ from homeassistant.helpers.storage import Store
 
 from .ava_wire import address
 from .dashboard import remove_dashboards, sync_resources
+from .package import async_install_package, is_official_package
 from .setup_backup import BACKUP_PREFIX
 
 LOGGER = logging.getLogger(__name__)
 DOMAIN = "ps5_connect"
 APP = "local_ps5_connect"
 RECENT_PREFIX = "ps5_connect.recent"
-PACKAGE_HASH = "1080031b2f05477ee97755881487623ba65d84b4f043e65956f6a2dc0fdb386b"
-# (domain, platform, unique_id) from the bundled homeassistant/ps5_connect.yaml.
+# (domain, platform, unique_id) from the integration's generated package template.
 PACKAGE_KEYS = {
     ("automation", "automation", "ps5_connect_track_game_mode"),
     ("automation", "automation", "ps5_connect_clear_game_mode_in_rest"),
@@ -75,10 +74,20 @@ def _remove_package(root):
     if not path.is_file():
         return False
     # A user may have extended this package or reused its filename.
-    if sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest() != PACKAGE_HASH:
+    if not is_official_package(path.read_text(encoding="utf-8")):
         raise ValueError("The PS5 Connect package has local modifications")
     path.unlink()
     return True
+
+
+def _cleanup_runtime_services(hass, runtime, last):
+    """Keep shared services and runtime state while another entry is active."""
+    if not last:
+        return
+    for name in runtime.get("services", ()):
+        if hass.services.has_service(DOMAIN, name):
+            hass.services.async_remove(DOMAIN, name)
+    hass.data.pop(DOMAIN, None)
 
 
 def _remove_component(root):
@@ -92,11 +101,12 @@ def _remove_component(root):
         raise ValueError("Unrecognized component directory")
     modules = set("""
         __init__ api ava_client ava_crypto ava_onboarding ava_wire catalog cleanup
-        config_flow covers dashboard entity host_client media_player profiles
+        config_flow covers dashboard entity host_client media_player package profiles
         ps5upload_start release_status remote sensor setup setup_backup slow_catalog switch
     """.split())
     files = [f"{name}.py" for name in modules]
-    files.extend(("ps5-connect-panel.js", "README.md", "services.yaml", "strings.json"))
+    files.extend(("ps5-connect-panel.js", "README.md", "services.yaml", "strings.json",
+                  "ps5_connect.package.yaml"))
     for subdir, names in (
             ("static", ("dualsense-pad.mjs", "dualsense-pad.css")),
             ("translations", ("en.json", "es.json")),
@@ -218,12 +228,16 @@ async def remove_entry_data(hass, entry):
                     package_keys.add(key)
                     registry.async_remove(entity_id)
         await step("app y datos privados", _uninstall_app(hass, entry.data["console"]))
-        for name in runtime.get("services", ()):
-            if hass.services.has_service(DOMAIN, name):
-                hass.services.async_remove(DOMAIN, name)
-        hass.data.pop(DOMAIN, None)
         await step("archivos de la integración", hass.async_add_executor_job(
             _remove_component, root))
+    else:
+        remaining = next((item for item in hass.config_entries.async_entries(DOMAIN)
+                          if item.entry_id != entry_id
+                          and getattr(item.state, "value", "") == "loaded"), None)
+        if remaining:
+            await step("paquete YAML", async_install_package(hass, remaining))
+
+    _cleanup_runtime_services(hass, runtime, last=last)
 
     if entities and hass.services.has_service("recorder", "purge_entities"):
         await step("historial de entidades", hass.services.async_call(

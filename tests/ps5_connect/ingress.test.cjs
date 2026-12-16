@@ -8,7 +8,7 @@ const ip = "192.168.1.50", panel = "ps5-connect-dashboard";
 
 async function ingress({admin = true, on = true, entries = [], panels = {}, abort = false,
   fail = false, delay = false} = {}) {
-  const posts = [], visits = [];
+  const posts = [], visits = [], serviceCalls = [];
   const el = {instructions: {}, "open-panel": {hidden: true}};
   if (on) {
     el.detected = {dataset: {ip}, setAttribute() {}, removeAttribute() {}};
@@ -19,9 +19,10 @@ async function ingress({admin = true, on = true, entries = [], panels = {}, abor
     callWS: async () => entries.map(([entry_id, console]) => ({
       entry_id, domain: "ps5_connect", title: "PS5 Connect · " + console, state: "loaded"
     })),
-    callService: async (_, __, {entry_id}) => ({
-      response: {console: entries.find(([id]) => id === entry_id)[1]}
-    }),
+    callService: async (_, service, {entry_id}) => {
+      serviceCalls.push(service);
+      return {response: {console: entries.find(([id]) => id === entry_id)[1]}};
+    },
     async callApi(method, url, data) {
       posts.push([method, url, data.console || data.handler]);
       if (fail) throw new Error("offline");
@@ -40,7 +41,7 @@ async function ingress({admin = true, on = true, entries = [], panels = {}, abor
   vm.runInNewContext(script, {document: {getElementById: id => el[id]},
     window: {top, frameElement: {isConnected: true}}, setTimeout: fn => queueMicrotask(fn)});
   await new Promise(setImmediate);
-  return {posts, visits, el};
+  return {posts, visits, serviceCalls, el};
 }
 
 test("a new awake console opens its own wizard even if another panel exists", async () => {
@@ -60,6 +61,17 @@ test("configured consoles open on tap only, matching the entry even with a port"
   await el.detected.onclick();
   assert.deepEqual(visits, [["tap", "/" + panel + "-old"]]);
   assert.deepEqual(posts, []);
+});
+
+test("an existing pending entry opens its panel without requiring setup_status", async () => {
+  const entry = "pending-entry";
+  const {visits, serviceCalls, el} = await ingress({
+    entries: [[entry, ip]],
+    panels: {[panel]: {config: {entry}}}
+  });
+  await el.detected.onclick();
+  assert.deepEqual(visits, [["tap", "/" + panel]]);
+  assert.deepEqual(serviceCalls, []);
 });
 
 test("no setup for rest, non-admin, or an existing console with its panel hidden", async () => {

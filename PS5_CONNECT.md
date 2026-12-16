@@ -7,7 +7,7 @@ PS5 Connect reúne en un repositorio de desarrollo la app de Home Assistant, una
 | Componente | Disponible ahora | Comprobación |
 | --- | --- | --- |
 | App de Home Assistant `local_ps5_connect` | Estado DDP, perfiles de Uso a distancia, escaneo gradual, encendido y pulsaciones Bluetooth con identidad guardada; archivo reversible de identidades | Versión 0.3.24 activa en HAOS; `/health` responde correctamente |
-| Integración `ps5_connect` | Dispositivo PS5, `remote`, `switch`, sensor de energía, entidad por título y perfil, catálogo y panel | Versión 0.3.31 cargada en HAOS. El envío Bluetooth evita DDP; el sensor DDP sigue independiente |
+| Integración `ps5_connect` | Dispositivo PS5, `remote`, `switch`, sensor de energía, entidad por título y perfil, catálogo y panel | Versión 0.3.33 cargada en HAOS. El envío Bluetooth evita DDP; el sensor DDP sigue independiente |
 | Automatizaciones y ayudas | Dos automatizaciones, cuatro scripts, dos escenas, `input_boolean` de modo de juego y `input_text` para ID del juego | Paquete `/config/packages/ps5_connect.yaml` cargado y validado |
 | Panel PS5 Connect | Biblioteca y asistente con rutas de jailbreak y sin jailbreak, verificación Bluetooth, enchufes, mando visual y diagnóstico separado de DDP y AVA1 | El recurso estático responde desde Core; no se hizo una prueba física del mando en esta instalación |
 | Cliente Remote Play `rp` | Registro local de perfil con PIN y código de acceso; listado de nombres sin claves; retirada y reinicio con copia privada verificada, más restauración | Compiló en la imagen 0.2.0 y pasó sus pruebas C. Emparejamiento guardado en HAOS. La apertura de sesión sigue pendiente |

@@ -25,6 +25,7 @@ from .dashboard import register_assets, schedule_panel
 from .host_client import HostConsoleMismatch, HostError, archive_controller, bluetooth_status, check_controller_backups, close_bluetooth_live, controller_profiles, import_lab_controller, lab_controller_profiles, open_bluetooth_live, open_scanned_title, pair_remote_play, press_bluetooth_live, remote_play_profiles, remove_remote_play, require_host_console, reset_remote_play, restore_controller, restore_remote_play, slow_scan_status, slow_titles, start_bluetooth, start_slow_scan, verify_bluetooth, verify_remote_play, wake_from_rest
 from .host_client import prepare_controller_usb
 from .profiles import activate_user, generate_pin, prepare_user, profile_users, users_with_avatars, read_pin_status
+from .package import async_install_package
 from .release_status import ReleaseStatus
 from .ps5upload_start import start_ps5upload
 from .setup import controller_usb_status, panel_ready, setup_status, validate_equipment, validate_setup, validate_switch_choice, validate_title_choice, validate_user_choice, verified_catalog_titles
@@ -287,7 +288,8 @@ class Coordinator(DataUpdateCoordinator):
                     self.next_scan = monotonic() + 29
             return []
         if self.engine is None:
-            raise UpdateFailed("PS5Upload pairing is not complete")
+            # An unpaired entry is a normal, resumable onboarding state.
+            return []
         try:
             running = await self.engine.running()
         except EngineError as exc:
@@ -322,8 +324,18 @@ class Coordinator(DataUpdateCoordinator):
 
 async def async_setup(hass, config):
     await register_assets(hass)
-    pairing_manager = PairingManager()
-    hass.data[DOMAIN] = {"pairing": pairing_manager, "lock": asyncio.Lock()}
+    await _async_register_services(hass)
+    return True
+
+
+async def _async_register_services(hass):
+    """Register domain services, including after permanent removal/re-add."""
+    runtime = hass.data.setdefault(DOMAIN, {})
+    if "pairing" not in runtime:
+        runtime["pairing"] = PairingManager()
+    if "lock" not in runtime:
+        runtime["lock"] = asyncio.Lock()
+    pairing_manager = runtime["pairing"]
 
     async def handle(call):
         entries = [entry for entry in hass.config_entries.async_entries(DOMAIN)
@@ -921,13 +933,14 @@ async def async_setup(hass, config):
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status",
              "launch", "stop", "suspend", "resume", "power", "import_lab_controller",
              "controller_usb_status", "prepare_controller_usb", "recent_games")
-    hass.data[DOMAIN]["services"] = names
     required_response = {"check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status"}
     admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
     required_response.update(("controller_usb_status", "prepare_controller_usb", "recent_games"))
     admin.update(("controller_usb_status", "prepare_controller_usb"))
     for name in names:
+        if hass.services.has_service(DOMAIN, name):
+            continue
         fields = {vol.Optional("entry_id"): str}
         if name == "recent_games":
             fields[vol.Optional("titles", default=list)] = vol.All(
@@ -1012,15 +1025,23 @@ async def async_setup(hass, config):
             hass.services.async_register(
                 DOMAIN, name, handle, schema=vol.Schema(fields),
                 supports_response=supports)
-    return True
+    runtime["services"] = names
 
 
 async def async_setup_entry(hass, entry):
+    await _async_register_services(hass)
     engine = (AvaClient(entry.data["console"], entry.data["identity"], entry.data["peer"])
               if entry.data.get("identity") and entry.data.get("peer") else None)
     entry.runtime_data = Coordinator(hass, entry, engine)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     schedule_panel(hass, entry)
+    entries = hass.config_entries.async_entries(DOMAIN)
+    package_entry = next((item for item in entries
+                          if getattr(item, "runtime_data", None) is not None), entry)
+    try:
+        await async_install_package(hass, package_entry)
+    except Exception:
+        LOGGER.exception("Could not restore the PS5 Connect YAML package")
     return True
 
 

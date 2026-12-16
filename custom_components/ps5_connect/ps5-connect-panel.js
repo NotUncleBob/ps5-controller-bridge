@@ -636,8 +636,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         this.q("#confirm-jailbreak-ready").hidden=false;
         this.q("#jailbreak-ready-dialog").showModal();
       }else this.showSetupStep("rp");
-    }catch{
-      this.q("#equipment-notice").textContent="No se pudo guardar el equipamiento. Vuelve a intentarlo.";
+    }catch(error){
+      this.q("#equipment-notice").textContent=this.serviceError(
+        error,"No se pudo guardar el equipamiento. Vuelve a intentarlo.");
     }finally{this.equipmentSaving=false;button.classList.remove("loading");this.validateEquipment();}
   }
   async confirmJailbreakReady(){
@@ -1719,11 +1720,12 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.renderSetup();
       this.setupStep=this.suggestedSetupStep();this.renderSetupSteps();
       this.q("#setup-notice").textContent="";
-    }catch{
+    }catch(error){
       this.hostConnection="unavailable";
       this.remotePlaySessionVerified=false;
       this.setupLoaded=false;this.setupCatalogComplete=false;
-      this.q("#setup-notice").textContent="No se pudo cargar la configuración. Comprueba la conexión y pulsa Actualizar datos.";
+      this.q("#setup-notice").textContent=this.serviceError(error,
+        "No se pudo cargar la configuración. Comprueba la conexión y pulsa Actualizar datos.");
     }finally{
       this.setupLoading=false;this.q("#refresh-setup").disabled=false;this.validateSetup();
     }
@@ -2320,6 +2322,10 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   }
   serviceResult(value){
     return value?.response??value?.service_response??value?.result??value;
+  }
+  serviceError(error,fallback){
+    const detail=typeof error?.message==="string"?error.message.trim():"";
+    return detail?`${fallback} ${detail}`:fallback;
   }
   async loadPinStatus(){
     if(!this.profileOnline||this.pinPolling)return;

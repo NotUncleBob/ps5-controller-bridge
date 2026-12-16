@@ -31,13 +31,6 @@ class SetupState(CoordinatorEntity, SensorEntity):
         self._attr_name = entry.title + " setup"
         self._attr_device_info = console_device_info(entry)
 
-    async def async_added_to_hass(self):
-        await super().async_added_to_hass()
-        self.async_on_remove(self.coordinator.config_entry.add_update_listener(self._changed))
-
-    async def _changed(self, hass, entry):
-        self.async_write_ha_state()
-
     @property
     def available(self):
         return True
