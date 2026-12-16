@@ -17,7 +17,7 @@ from .ava_wire import address
 PATH = "ps5-connect-dashboard"
 DASHBOARD = "dashboard-ps5-connect"
 MODULE = "/ps5-connect-static/ps5-connect-panel.js"
-PANEL_VERSION = "0.3.36"
+PANEL_VERSION = "0.3.37"
 PANEL_URL = f"{MODULE}?v={PANEL_VERSION}"
 # Custom elements stay registered for the lifetime of the HA frontend.
 PANEL_NAME = "ps5-connect-panel-v" + PANEL_VERSION.replace(".", "-")

@@ -578,7 +578,7 @@ async def _async_register_services(hass):
                 return await users_with_avatars(engine)
             if name == "setup_status":
                 available_switch_ids = external_switch_ids(
-                    er.async_entries_for_domain(er.async_get(hass), "switch"))
+                    er.async_get(hass).entities.values())
                 host_connection = "ready"
                 try:
                     host = await hass.async_add_executor_job(
@@ -660,7 +660,7 @@ async def _async_register_services(hass):
                 return selected
             if name == "save_switch":
                 available_switch_ids = set(external_switch_ids(
-                    er.async_entries_for_domain(er.async_get(hass), "switch")))
+                    er.async_get(hass).entities.values()))
                 try:
                     switch_entity_id = validate_switch_choice(
                         call.data.get("switch_entity_id", ""),

@@ -236,10 +236,11 @@ test("a USB-only controller is identified even on the daily panel and never adve
   assert.equal(p.q("#complete-shutdown").hidden, false);
 });
 
-function standalonePowerPanel() {
+function standalonePowerPanel(withDashboard = false) {
   const {p} = completedSetup();
-  delete p.cfg.dashboard;
+  if (!withDashboard) delete p.cfg.dashboard;
   p.online = p.setupActive = false;
+  p.bluetoothStartAvailable = false;
   p.ha.language = "es";
   p.ha.states = {};
   const state = {host_connection: "ready", console_state: "unknown", bluetooth_start_available: true};
@@ -275,6 +276,17 @@ test("Encender only needs PS5 Connect with a verified controller and sends one r
   // A later shutdown can happen outside Home Assistant.
   await p.loadPanelPowerStatus(true);
   assert.equal(power.items[0].disabled, false);
+});
+
+test("Encender becomes available in either panel when setup_status confirms Bluetooth and PS5 is off", async () => {
+  for (const withDashboard of [false, true]) {
+    const {p, calls, power} = standalonePowerPanel(withDashboard);
+    await p.loadPanelPowerStatus(true);
+    assert.equal(power.items[0].label, "Encender");
+    assert.equal(power.items[0].disabled, false);
+    assert.equal(p.consoleState, "unknown");
+    assert.deepEqual(calls.map(row => row[1]), ["setup_status"]);
+  }
 });
 
 test("failed startup rechecks power without sending a second wake or passing the full test", async () => {

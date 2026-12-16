@@ -2,6 +2,7 @@
 
 import ast
 import asyncio
+import importlib.util
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -10,6 +11,10 @@ from unittest.mock import AsyncMock, Mock
 
 
 SOURCE = Path(__file__).resolve().parents[2] / "custom_components" / "ps5_connect" / "__init__.py"
+SETUP_SOURCE = Path(__file__).resolve().parents[2] / "custom_components" / "ps5_connect" / "setup.py"
+SETUP_SPEC = importlib.util.spec_from_file_location("ps5_connect_service_setup_test", SETUP_SOURCE)
+SETUP_MODULE = importlib.util.module_from_spec(SETUP_SPEC)
+SETUP_SPEC.loader.exec_module(SETUP_MODULE)
 
 
 class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
@@ -26,6 +31,7 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
             data={"console": "192.168.1.50", "identity": "secret", "peer": "secret"},
             options={"setup_controller_type": "dualshock4"},
             runtime_data=SimpleNamespace(engine=None,
+                                         library=None,
                                          async_request_refresh=AsyncMock(),
                                          open_live=AsyncMock(),
                                          press_live=AsyncMock(),
@@ -38,17 +44,18 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
         async def executor(function, *args):
             return function(*args)
         self.hass = SimpleNamespace(config_entries=entries,
-                                    async_add_executor_job=executor)
+                                    async_add_executor_job=executor,
+                                    states=SimpleNamespace(get=Mock(return_value=
+                                        SimpleNamespace(state="on"))))
         self.ns_er = SimpleNamespace(
-            async_get=Mock(return_value=object()),
-            async_entries_for_domain=Mock(return_value=[]),
+            async_get=Mock(return_value=SimpleNamespace(entities={})),
         )
         self.pairing_manager = SimpleNamespace(cancel=AsyncMock())
         host_error = type("HostError", (ValueError,), {})
         self.ns = {
             "hass": self.hass, "pairing_manager": self.pairing_manager,
             "DOMAIN": "ps5_connect", "HomeAssistantError": ValueError,
-            "er": self.ns_er, "external_switch_ids": Mock(return_value=[]),
+            "er": self.ns_er, "external_switch_ids": SETUP_MODULE.external_switch_ids,
             "HostError": host_error,
             "HostConsoleMismatch": type("HostConsoleMismatch", (host_error,), {}),
             "EngineError": type("EngineError", (Exception,), {}),
@@ -96,6 +103,87 @@ class ServiceResetTests(unittest.IsolatedAsyncioTestCase):
         exec(compile(ast.Module(body=[handler], type_ignores=[]),
                      str(SOURCE), "exec"), self.ns)
         self.handle = self.ns["handle"]
+
+    async def test_setup_status_reads_current_entity_registry_mapping(self):
+        entries = [
+            SimpleNamespace(entity_id="switch.room_plug", platform="shelly"),
+            SimpleNamespace(entity_id="switch.old_ps5_connect", platform="ps5_connect"),
+        ]
+        self.entry.options.update(setup_bt_controller="ds4", setup_bt_verified=True)
+        self.ns["setup_status"] = SETUP_MODULE.setup_status
+        self.ns["require_host_console"].return_value = {
+            "console_ip": "192.168.1.50", "console_state": "unknown",
+            "capabilities": {"power": True, "bluetooth": True,
+                             "controller_profiles": True},
+        }
+        self.ns["controller_profiles"].return_value = [{
+            "name": "ds4", "has_record": True, "format": "ps5ctl",
+        }]
+
+        for registry_entries in (entries, []):
+            with self.subTest(registry_entries=registry_entries):
+                self.ns_er.async_get.return_value = SimpleNamespace(
+                    entities={entry.entity_id: entry for entry in registry_entries})
+                result = await self.handle(SimpleNamespace(
+                    service="setup_status", data={"entry_id": "entry"}))
+
+                self.assertEqual(result["host_connection"], "ready")
+                self.assertEqual(result["console_state"], "unknown")
+                self.assertTrue(result["controller_verified"])
+                self.assertTrue(result["bluetooth_start_available"])
+                self.assertEqual(result["external_switch_ids"],
+                                 ["switch.room_plug"] if registry_entries else [])
+
+    async def test_setup_status_unavailable_host_preserves_verified_controller(self):
+        self.entry.options.update(setup_bt_controller="ds4", setup_bt_verified=True)
+        self.ns["setup_status"] = SETUP_MODULE.setup_status
+        self.ns["require_host_console"].side_effect = self.ns["HostError"]("offline")
+
+        result = await self.handle(SimpleNamespace(
+            service="setup_status", data={"entry_id": "entry"}))
+
+        self.assertEqual(result["host_connection"], "unavailable")
+        self.assertTrue(result["controller_verified"])
+        self.assertFalse(result["bluetooth_start_available"])
+        self.ns["controller_profiles"].assert_not_called()
+
+    async def test_save_switch_accepts_external_switch_and_empty_choice(self):
+        registry_entries = [
+            SimpleNamespace(entity_id="switch.room_plug", platform="shelly"),
+            SimpleNamespace(entity_id="switch.old_ps5_connect", platform="ps5_connect"),
+        ]
+        self.ns_er.async_get.return_value = SimpleNamespace(
+            entities={entry.entity_id: entry for entry in registry_entries})
+        self.ns["validate_switch_choice"] = SETUP_MODULE.validate_switch_choice
+        self.ns["panel_ready"] = SETUP_MODULE.panel_ready
+
+        result = await self.handle(SimpleNamespace(
+            service="save_switch", data={"entry_id": "entry",
+                                          "switch_entity_id": "switch.room_plug"}))
+
+        self.assertEqual(result["switch_entity_id"], "switch.room_plug")
+        self.assertEqual(self.hass.config_entries.async_update_entry.call_args.kwargs[
+            "options"]["setup_switch_entity_id"], "switch.room_plug")
+
+        result = await self.handle(SimpleNamespace(
+            service="save_switch", data={"entry_id": "entry", "switch_entity_id": ""}))
+        self.assertEqual(result["switch_entity_id"], "")
+        self.assertEqual(self.hass.config_entries.async_update_entry.call_args.kwargs[
+            "options"]["setup_switch_entity_id"], "")
+
+    async def test_save_switch_rejects_ps5_connect_switch(self):
+        registry_entries = [SimpleNamespace(
+            entity_id="switch.old_ps5_connect", platform="ps5_connect")]
+        self.ns_er.async_get.return_value = SimpleNamespace(
+            entities={entry.entity_id: entry for entry in registry_entries})
+        self.ns["validate_switch_choice"] = SETUP_MODULE.validate_switch_choice
+        self.ns["panel_ready"] = SETUP_MODULE.panel_ready
+
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            await self.handle(SimpleNamespace(
+                service="save_switch", data={"entry_id": "entry",
+                                              "switch_entity_id": "switch.old_ps5_connect"}))
+        self.hass.config_entries.async_update_entry.assert_not_called()
 
     async def test_pairing_refreshes_existing_entities_without_unloading_wizard(self):
         self.ns["AvaClient"] = Mock()
