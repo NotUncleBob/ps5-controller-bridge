@@ -136,7 +136,7 @@ def open_scanned_title(console_ip: str, profile: str, title_id: str,
     result = _request("/api/rp/open", {
         "console_ip": console_ip, "profile": profile, "title_id": title_id,
         "title_name": title_name, "language": language,
-    }, timeout=100)
+    }, timeout=250)
     if result.get("confirmed") is not True or result.get("title_id") != title_id:
         raise HostError("Remote Play did not confirm the selected title")
     return {"confirmed": True, "title_id": title_id}

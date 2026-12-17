@@ -76,21 +76,37 @@ static uint64_t home_name_notice_hash(const Image *im) {
 // `im` is the first picture after a navigation action. A stable pair must come from two distinct decoder frames.
 // The monotonic budget is shared across all retries; a capture failure aborts without OCR.
 static int home_name_capture_stable(Image *im, double deadline) {
-  if (!im || !im->rgb) return -1;
+  if (!im || !im->rgb) {
+    RP_TRACE_EVENT("frame_stability", "invalid_frame", 0);
+    return -1;
+  }
   uint64_t previous_seq = nav_capture_frame_seq;
   int previous_kind = nav_capture_frame_kind;
   for (int i = 0; i < HOME_NAME_STABLE_PAIRS && !S.quit && !interrupted; i++) {
-    if (elapsed() >= deadline) return -1;
+    if (elapsed() >= deadline) {
+      RP_TRACE_EVENT("frame_stability", "deadline_expired", (unsigned)i);
+      rp_remember_rejected_candidate(im);
+      return -1;
+    }
     sleep_ms(150);
-    if (elapsed() >= deadline) return -1;
+    if (elapsed() >= deadline) {
+      RP_TRACE_EVENT("frame_stability", "deadline_expired", (unsigned)i);
+      rp_remember_rejected_candidate(im);
+      return -1;
+    }
     Image next = {0};
     if (nav_capture_fresh(&next, deadline)) {
+      RP_TRACE_EVENT("frame_stability", S.quit || interrupted ? "session_quit" :
+                     elapsed() >= deadline ? "deadline_expired" : "fresh_frame_timeout", (unsigned)i);
       say("fila: no pude capturar otro cuadro de la etiqueta");
       frame_free(&next);
+      rp_remember_rejected_candidate(im);
       return -1;
     }
     if (elapsed() >= deadline) {
       frame_free(&next);
+      RP_TRACE_EVENT("frame_stability", "deadline_expired", (unsigned)(i + 1));
+      rp_remember_rejected_candidate(im);
       return -1;
     }
     if (nav_capture_frame_kind == previous_kind && nav_capture_frame_seq == previous_seq) {
@@ -104,10 +120,15 @@ static int home_name_capture_stable(Image *im, double deadline) {
     frame_free(im);
     *im = next;
     if (same) {
+      RP_TRACE_EVENT("frame_stability", "stable", (unsigned)(i + 1));
       say("fila: etiqueta de YouTube estable en dos cuadros distintos");
       return 0;
     }
   }
+  RP_TRACE_EVENT("frame_stability", S.quit || interrupted ? "session_quit" :
+                 elapsed() >= deadline ? "deadline_expired" : "stable_pairs_exhausted",
+                 HOME_NAME_STABLE_PAIRS);
+  rp_remember_rejected_candidate(im);
   return -1;
 }
 
@@ -118,11 +139,19 @@ static int home_name_wait_for_change(Image *im, double deadline) {
   uint64_t previous_seq = nav_capture_frame_seq;
   int previous_kind = nav_capture_frame_kind;
   for (int i = 0; i < HOME_NAME_OVERLAY_READS && !S.quit && !interrupted; i++) {
-    if (elapsed() >= deadline) return -1;
+    if (elapsed() >= deadline) {
+      RP_TRACE_EVENT("frame_stability", "deadline_expired", (unsigned)i);
+      return -1;
+    }
     sleep_ms(150);
-    if (elapsed() >= deadline) return -1;
+    if (elapsed() >= deadline) {
+      RP_TRACE_EVENT("frame_stability", "deadline_expired", (unsigned)i);
+      return -1;
+    }
     Image next = {0};
     if (nav_capture_fresh(&next, deadline)) {
+      RP_TRACE_EVENT("frame_stability", S.quit || interrupted ? "session_quit" :
+                     elapsed() >= deadline ? "deadline_expired" : "fresh_frame_timeout", (unsigned)i);
       frame_free(&next);
       return -1;
     }
@@ -134,13 +163,19 @@ static int home_name_wait_for_change(Image *im, double deadline) {
     bool distinct = nav_capture_frame_kind != previous_kind || nav_capture_frame_seq != previous_seq;
     frame_free(im);
     *im = next;
-    if (distinct && current != previous) return 0;
+    if (distinct && current != previous) {
+      RP_TRACE_EVENT("frame_stability", "roi_changed", (unsigned)(i + 1));
+      return 0;
+    }
     if (distinct) {
       previous = current;
       previous_seq = nav_capture_frame_seq;
       previous_kind = nav_capture_frame_kind;
     }
   }
+  RP_TRACE_EVENT("frame_stability", S.quit || interrupted ? "session_quit" :
+                 elapsed() >= deadline ? "deadline_expired" : "overlay_change_timeout",
+                 HOME_NAME_OVERLAY_READS);
   return -1;
 }
 
@@ -149,6 +184,7 @@ static bool home_name_is(Image *im, const char *title, int category, uint64_t ba
   home_name_unavailable = false;
   if (seen && size) seen[0] = 0;
   if (!im || !title || !seen || !size) {
+    RP_TRACE_EVENT("name_read", "invalid_input", 0);
     home_name_unavailable = true;
     return false;
   }
@@ -163,32 +199,45 @@ static bool home_name_is(Image *im, const char *title, int category, uint64_t ba
   if (deadline <= 0) deadline = elapsed() + HOME_NAME_BUDGET_SEC;
   for (int read = 0; read < HOME_NAME_OVERLAY_READS && !S.quit && !interrupted; read++) {
     if (elapsed() >= deadline || home_name_capture_stable(im, deadline)) {
+      if (elapsed() >= deadline) RP_TRACE_EVENT("name_read", "deadline_expired", (unsigned)read);
       home_name_unavailable = true;
+      rp_remember_rejected_candidate(im);
       return false;
     }
     bool notice_found = false;
     bool exact = read_exact_ex(im, LABEL, 3, title, seen, size, &notice_found);
     if (elapsed() >= deadline) {
+      RP_TRACE_EVENT("name_read", "deadline_expired", (unsigned)(read + 1));
       say("fila: venció el plazo durante la lectura OCR; no confirmo el nombre");
       home_name_unavailable = true;
+      rp_remember_rejected_candidate(im);
       return false;
     }
     char normalized[256];
     norm_title(seen, normalized, sizeof(normalized));
     if (notice_found || strstr(normalized, "joined") || strstr(normalized, "party")) {
+      RP_TRACE_EVENT("name_read", "notice_overlay", (unsigned)(read + 1));
       say("fila: un aviso tapa el nombre; espero sin cambiar la selección");
       if (!home_name_wait_for_change(im, deadline)) continue;
       home_name_unavailable = true;
+      rp_remember_rejected_candidate(im);
       return false;
     }
     if (moved && baseline && home_name_roi_hash(im) == baseline) {
+      RP_TRACE_EVENT("name_read", "stale_label", (unsigned)(read + 1));
       say("fila: la etiqueta sigue igual a la de antes del movimiento; espero un cambio sin mover la selección");
       if (!home_name_wait_for_change(im, deadline)) continue;
       home_name_unavailable = true;
+      rp_remember_rejected_candidate(im);
       return false;
     }
+    RP_TRACE_EVENT("name_read", exact ? "ocr_exact" : "ocr_mismatch", (unsigned)(read + 1));
+    if (exact) rp_remember_exact_target(im);
+    else rp_remember_rejected_candidate(im);
     return exact;
   }
+  RP_TRACE_EVENT("name_read", "retry_exhausted", HOME_NAME_OVERLAY_READS);
   home_name_unavailable = true;
+  rp_remember_rejected_candidate(im);
   return false;
 }

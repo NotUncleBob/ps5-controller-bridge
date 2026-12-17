@@ -25,6 +25,8 @@ typedef struct {
 // Decodes header+idr (Annex B) into RGB. Returns 0, or -1 with a message.
 int frame_decode(const uint8_t *data, size_t n, bool hevc, Image *img, char *err, size_t err_size);
 int frame_write_png(const Image *img, const char *path, char *err, size_t err_size);
+// Consumes fd, including on failure; used for exclusive temporary files before atomic rename.
+int frame_write_png_fd(const Image *img, int fd, char *err, size_t err_size);
 // The text inside the box (in image pixels). Returns a malloc'd string, or NULL with a message.
 char *frame_ocr(const Image *img, int x1, int y1, int x2, int y2, char *err, size_t err_size);
 void frame_free(Image *img);

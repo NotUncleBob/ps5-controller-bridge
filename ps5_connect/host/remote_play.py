@@ -31,6 +31,25 @@ YOUTUBE_ICON_PATHS = (
 )
 MAX_ALT_COVER_SIZE = 4 * 1024 * 1024
 MATCH_TRACE = re.compile(r"^PS5_CONNECT_MATCH route=(fila|biblioteca) signature=(alt[1-8]|scan|ocr)$")
+TRACE_EVENT = re.compile(r"^PS5_CONNECT_TRACE stage=([a-z_]+) reason=([a-z_]+) count=([0-9]{1,6})$")
+TRACE_REASONS = {
+    "frame_stability": {"stable", "deadline_expired", "fresh_frame_timeout", "session_quit",
+                         "stable_pairs_exhausted", "overlay_change_timeout",
+                         "roi_changed", "invalid_frame"},
+    "name_read": {"ocr_exact", "ocr_mismatch", "deadline_expired", "notice_overlay", "stale_label",
+                  "retry_exhausted", "invalid_input"},
+    "selection_row": {"confirmed", "confirmed_art", "confirmed_ocr", "confirmed_index", "unconfirmed",
+                      "fresh_frame_timeout", "focus_missing", "ocr_mismatch"},
+    "selection_library": {"confirmed", "confirmed_art", "confirmed_ocr", "confirmed_index", "unconfirmed",
+                           "fresh_frame_timeout", "focus_missing", "ocr_mismatch"},
+    "title_search": {"not_found", "unconfirmed_candidate", "home_navigation_failed", "row_capture_failed",
+                     "row_unavailable", "library_capture_failed", "candidate_confirmed"},
+    "open_row": {"tap_requested", "tap_returned", "launch_unverified"},
+    "open_library": {"page_tap_requested", "page_confirmed", "page_not_open", "launch_tap_requested",
+                     "launch_tap_returned"},
+    "remote_session": {"peer_quit", "local_stop"},
+    "rejection_capture": {"invalid_frame", "memory_error", "unavailable", "write_failed", "saved"},
+}
 
 
 def alternate_row_covers(title: str | None, category: str) -> list[str]:
@@ -72,6 +91,25 @@ def youtube_match_trace(report: str, covers: list[str]) -> tuple[str, str] | Non
     else:
         artwork = signature
     return route, artwork
+
+
+def safe_trace_events(report: str) -> list[str]:
+    """Keep only finite, structured navigation events; never forward Remote Play's raw output."""
+    events = []
+    for line in report.splitlines():
+        candidate = TRACE_EVENT.fullmatch(line.strip())
+        if candidate is None:
+            continue
+        stage, reason, _count = candidate.groups()
+        if reason in TRACE_REASONS.get(stage, ()):
+            events.append(line.strip())
+    return events[-40:]
+
+
+def _output_text(report: str | bytes | None) -> str:
+    if isinstance(report, bytes):
+        return report.decode("utf-8", errors="replace")
+    return report if isinstance(report, str) else ""
 
 
 def session_failure(report: str) -> str:
@@ -199,6 +237,23 @@ class RemotePlay:
         env = {"HOME": str(self.data), "RP_COVERS": str(covers),
                "RP_OCR_LANG": language, "LANG": "C.UTF-8",
                "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        if action == "open":
+            rejection_capture = self.data / "last-visual-rejection.png"
+            try:
+                existing_capture = rejection_capture.lstat()
+            except FileNotFoundError:
+                capture_path_safe = True
+            except OSError:
+                capture_path_safe = False
+            else:
+                capture_path_safe = (stat.S_ISREG(existing_capture.st_mode) and
+                                     getattr(existing_capture, "st_nlink", 1) == 1)
+            if capture_path_safe:
+                env["RP_REJECTION_CAPTURE_PATH"] = str(rejection_capture)
+            else:
+                logging.getLogger("ps5_connect.host").warning(
+                    "Visual rejection capture disabled: unsafe destination"
+                )
         alternates: list[str] = []
         if action == "open":
             alternates = alternate_row_covers(title, category)
@@ -220,9 +275,19 @@ class RemotePlay:
                                                  else {"stdin": subprocess.DEVNULL}),
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                         text=True, encoding="utf-8", errors="replace",
-                                        env=env, timeout=90, check=False)
-            except (OSError, subprocess.TimeoutExpired) as exc:
+                                        env=env, timeout=240 if action == "open" else 90, check=False)
+            except subprocess.TimeoutExpired as exc:
+                if action == "open":
+                    logger = logging.getLogger("ps5_connect.host")
+                    for event in safe_trace_events(_output_text(exc.stderr)):
+                        logger.info("Remote Play trace %s", event)
+                    logger.warning("Remote Play action timed out; rejection capture was not confirmed")
                 raise RemotePlayActionError("Remote Play did not finish", "failed") from exc
+            except OSError as exc:
+                raise RemotePlayActionError("Remote Play did not finish", "failed") from exc
+        if action == "open":
+            for event in safe_trace_events(result.stderr or ""):
+                logging.getLogger("ps5_connect.host").info("Remote Play trace %s", event)
         if action == "open" and category in ("app", "media") and title and title.casefold() == "youtube":
             trace = youtube_match_trace(result.stderr or "", alternates)
             if trace:

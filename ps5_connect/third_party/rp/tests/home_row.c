@@ -26,6 +26,9 @@ static int frames[4][ROW_SLOTS], captures, reads, moves, name_checks, fail_captu
 static int alt_sequence[8], alt_sequence_len, alt_reads;
 static int alt_signature, youtube_row_match_signature;
 static bool media_row_candidate_seen, home_name_unavailable, confirm_unavailable;
+static int remembered_frames;
+static void rp_remember_rejection_capture(const Image *im) { if (im && im->rgb) remembered_frames++; }
+static void rp_remember_rejected_candidate(const Image *im) { if (im && im->rgb) remembered_frames++; }
 static bool home_name_uses_stability(int category, const char *title) {
   return category == RP_CAT_MEDIA && title && !strcmp(title, "YouTube");
 }
@@ -68,6 +71,7 @@ static int failed;
 static void reset(void) {
   memset(frames, 0, sizeof(frames));
   captures = reads = moves = name_checks = fail_capture = 0;
+  remembered_frames = 0;
   alt_sequence_len = alt_reads = 0;
   alt_signature = youtube_row_match_signature = 0;
   media_row_candidate_seen = false;
@@ -94,6 +98,7 @@ int main(void) {
 
   reset(); frames[0][0] = 12; name_ok = true;  // The old index's image still needs the selected app's exact name.
   CHECK(row_by_picture(&a) == 1 && moves == 0 && name_checks == 1);
+  CHECK(remembered_frames > 0);  // Keep the complete home-row frame until this title-opening action resolves.
   reset(); frames[0][0] = 12; confirm_unavailable = true;
   CHECK(row_by_picture(&a) == -1 && moves == 0 && name_checks == 1);  // A failed confirmation aborts before more input.
   reset(); frames[0][0] = 12; frames[0][2] = 12;

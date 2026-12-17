@@ -9,7 +9,10 @@ import ipaddress
 import json
 import logging
 import os
+import stat
+import struct
 import threading
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -23,16 +26,103 @@ from controllers import (ControllerProfilesError, archive_controller_profile, ch
                          list_controller_profiles, prepare_usb_controller, restore_controller_profile)
 from remote_play import RemotePlay, RemotePlayActionError, RemotePlayError
 
-VERSION = "0.3.39"
+VERSION = "0.3.40"
 NAVIGATION = Path(__file__).with_name("navigation.js").read_text(encoding="utf-8")
 NAVIGATION_HASH = base64.b64encode(hashlib.sha256(NAVIGATION.encode()).digest()).decode()
 OPTIONS = Path(os.environ.get("PS5_CONNECT_OPTIONS", "/data/options.json"))
 RP_DATA = Path(os.environ.get("PS5_CONNECT_RP_DATA", "/data/remote_play"))
 CONTROLLER_DATA = Path(os.environ.get("PS5_CONNECT_CONTROLLER_DATA", "/data/controllers"))
 RP_BINARY = os.environ.get("PS5_CONNECT_RP_BINARY", "/usr/local/bin/rp")
+MAX_REJECTION_CAPTURE_SIZE = 16 * 1024 * 1024
+MAX_REJECTION_DECODED_SIZE = 64 * 1024 * 1024
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SLOW_LIBRARY = SlowLibrary(RP_DATA, RP_BINARY)
 BLUETOOTH_POWER = BluetoothPower(CONTROLLER_DATA.parent)
 BLUETOOTH_LIVE = BluetoothLive(BLUETOOTH_POWER)
+
+
+def _valid_png(data: bytes) -> bool:
+    if not data.startswith(PNG_SIGNATURE):
+        return False
+    offset = len(PNG_SIGNATURE)
+    saw_header = saw_data = False
+    width = height = 0
+    image_data = bytearray()
+    while offset + 12 <= len(data):
+        length = struct.unpack_from(">I", data, offset)[0]
+        end = offset + 12 + length
+        if end > len(data):
+            return False
+        kind = data[offset + 4:offset + 8]
+        chunk = data[offset + 8:offset + 8 + length]
+        expected_crc = struct.unpack_from(">I", data, offset + 8 + length)[0]
+        if zlib.crc32(kind + chunk) & 0xFFFFFFFF != expected_crc:
+            return False
+        if not saw_header:
+            if kind != b"IHDR" or length != 13:
+                return False
+            width, height = struct.unpack_from(">II", chunk)
+            if not width or not height or width > 8192 or height > 8192:
+                return False
+            if chunk[8:] != b"\x08\x02\x00\x00\x00":  # RGB24, no interlace, as written by rp's encoder.
+                return False
+            saw_header = True
+        elif kind == b"IHDR":
+            return False
+        if kind == b"IDAT":
+            saw_data = True
+            image_data.extend(chunk)
+        if kind == b"IEND":
+            if length != 0 or not saw_data or end != len(data):
+                return False
+            expected = (width * 3 + 1) * height
+            if expected > MAX_REJECTION_DECODED_SIZE:
+                return False
+            try:
+                decoder = zlib.decompressobj()
+                pixels = decoder.decompress(bytes(image_data), expected + 1)
+                if len(pixels) > expected or decoder.unconsumed_tail:
+                    return False
+                pixels += decoder.flush(expected + 1 - len(pixels))
+            except zlib.error:
+                return False
+            if len(pixels) != expected or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+                return False
+            stride = width * 3 + 1
+            return all(pixels[y * stride] <= 4 for y in range(height))
+        offset = end
+    return False
+
+
+def _read_rejection_png(path: Path) -> bytes | None:
+    """Read a bounded, regular PNG through one no-follow descriptor."""
+    if not all(hasattr(os, flag) for flag in ("O_NOFOLLOW", "O_DIRECTORY", "O_NONBLOCK")):
+        return None
+    fd = None
+    directory_fd = None
+    try:
+        flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
+        directory_fd = os.open(path.parent, flags | os.O_DIRECTORY)
+        directory = os.fstat(directory_fd)
+        if not stat.S_ISDIR(directory.st_mode):
+            return None
+        fd = os.open(path.name, flags, dir_fd=directory_fd)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 < info.st_size <= MAX_REJECTION_CAPTURE_SIZE:
+            return None
+        with os.fdopen(fd, "rb") as capture:
+            fd = None
+            body = capture.read(MAX_REJECTION_CAPTURE_SIZE + 1)
+        if len(body) != info.st_size or not _valid_png(body):
+            return None
+        return body
+    except OSError:
+        return None
+    finally:
+        if fd is not None:
+            os.close(fd)
+        if directory_fd is not None:
+            os.close(directory_fd)
 CAPABILITIES = {
     "ddp_status": True,
     "ddp_discovery": True,
@@ -141,7 +231,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": False, "error": "ingress_only"}, 403)
             return
         route = self.path.split("?", 1)[0]
-        if route == "/health":
+        if route == "/diagnostics/last-rejection.png":
+            if not getattr(self.server, "ingress", False):
+                self.send_json({"ok": False, "error": "not_found"}, 404)
+                return
+            body = _read_rejection_png(RP_DATA / "last-visual-rejection.png")
+            if body is None:
+                self.send_json({"ok": False, "error": "not_found"}, 404)
+                return
+            self.send_bytes(200, body, "image/png")
+        elif route == "/health":
             self.send_json({"ok": True, "service": "ps5_connect_host", "version": VERSION})
         elif route == "/api/state":
             self.send_json(snapshot())
@@ -205,11 +304,15 @@ class Handler(BaseHTTPRequestHandler):
                            f'{details}<span class="action" id="console-action">Abrir PS5 Connect →</span></button>')
             else:
                 details = f'<div class="status">{details}</div>'
+            diagnostic_link = ('<p class="small"><a href="diagnostics/last-rejection.png">'
+                               'Ver última captura de rechazo (pantalla completa)</a></p>'
+                               if getattr(self.server, "ingress", False) else "")
             content = (
                 '<p class="eyebrow">Servicio de conexión</p>'
                 '<p id="instructions" role="status">Abre PS5 Connect en el menú lateral de Home Assistant. '
                 'Si no aparece, añade la integración desde Dispositivos y servicios.</p>'
                 f'{details}'
+                f'{diagnostic_link}'
                 '<button type="button" class="primary" id="open-panel" hidden></button>'
                 '<p class="small"><a href="discover">Buscar consolas en la red local</a></p>'
                 f'<script>{NAVIGATION}</script>'

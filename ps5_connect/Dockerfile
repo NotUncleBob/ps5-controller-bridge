@@ -27,9 +27,9 @@ RUN apk add --no-cache --virtual .rp-build build-base cmake git pkgconf ffmpeg-d
  && cmake -S /src/rp -B /src/build -DCHIAKI_NG=/src/chiaki \
       -DCMAKE_BUILD_TYPE=Release -Dnanopb_BUILD_GENERATOR=OFF \
       -DPython3_EXECUTABLE=/usr/bin/python3 \
- && make -C /src/build -j2 rp rp_unit rp_title_unit rp_row_unit rp_home_tab_unit rp_home_name_unit \
+ && make -C /src/build -j2 rp rp_unit rp_title_unit rp_row_unit rp_home_tab_unit rp_home_name_unit rp_frame_unit \
  && /src/build/rp_unit && /src/build/rp_title_unit && /src/build/rp_row_unit && /src/build/rp_home_tab_unit \
- && /src/build/rp_home_name_unit \
+ && /src/build/rp_home_name_unit && /src/build/rp_frame_unit \
  && /usr/bin/python3 /src/rp/tests/home_row_images.py /src/build/rp \
  && /usr/bin/python3 /src/rp/tests/picture_identity.py /src/build/rp \
  && install -m 755 /src/build/rp /usr/local/bin/rp \

@@ -476,6 +476,8 @@ static void clean_name(const char *raw, char *out, size_t size) {
   }
 }
 
+#include "trace.h"
+#include "rejection_capture.inc"
 #include "home_name_stability.inc"
 
 static bool lib_name_is(const Image *im, int col, int top, const char *title, char *seen, size_t size) {
@@ -557,18 +559,21 @@ static int go_home_then(uint32_t early_tab) {
 // counts the one already made). where: 1 home row, 2 library (the selection must stay in column `col`).
 static bool confirm_name_context(const char *title, int where, int col, bool first, int category,
                                  uint64_t baseline, bool moved, double deadline) {
+  const char *trace_stage = where == 1 ? "selection_row" : "selection_library";
   bool stable_home_name = where == 1 && home_name_uses_stability(category, title);
   if (stable_home_name && deadline <= 0) deadline = home_name_deadline(category, title);
   int good = first ? 1 : 0;
   for (int i = 0; i < 4 && good < 2 && !S.quit && !interrupted; i++) {
     if (stable_home_name && elapsed() >= deadline) {
       home_name_unavailable = true;
+      RP_TRACE_EVENT(trace_stage, "unconfirmed", (unsigned)good);
       return false;
     }
     sleep_ms(200);
     Image im;
     if ((stable_home_name ? nav_capture_fresh(&im, deadline) : nav_capture(&im))) {
       if (stable_home_name) home_name_unavailable = true;
+      RP_TRACE_EVENT(trace_stage, "fresh_frame_timeout", (unsigned)good);
       return false;
     }
     char seen[256] = "";
@@ -582,12 +587,22 @@ static bool confirm_name_context(const char *title, int where, int col, bool fir
       }
     } else {
       int c = -1, top = 0;
-      ok = find_focus(&im, &c, &top) && c == col && lib_name_is(&im, c, top, title, seen, sizeof(seen));
+      bool focus_found = find_focus(&im, &c, &top);
+      ok = focus_found && c == col && lib_name_is(&im, c, top, title, seen, sizeof(seen));
+      if (!focus_found) {
+        RP_TRACE_EVENT("selection_library", "focus_missing", (unsigned)good);
+      } else if (!ok) {
+        RP_TRACE_EVENT("selection_library", "ocr_mismatch", (unsigned)good);
+      }
     }
+    // This routine only runs while confirming the requested selected title; keep it above unrelated later frames.
+    if (ok) rp_remember_exact_target(&im);
+    else rp_remember_rejected_candidate(&im);
     frame_free(&im);
     say("confirmación: «%s»%s", seen, ok ? " (exacto)" : "");
     if (ok) good++;
   }
+  RP_TRACE_EVENT(trace_stage, good >= 2 ? "confirmed" : "unconfirmed", (unsigned)good);
   return good >= 2;
 }
 
@@ -611,6 +626,8 @@ static int find_on_row(const Action *a) {
     if ((stable_home_name ? nav_capture_fresh(&im, name_deadline) : nav_capture(&im))) return -1;
     char seen[256];
     bool exact = home_name_is(&im, a->title, a->category, 0, false, name_deadline, seen, sizeof(seen));
+    if (exact) rp_remember_exact_target(&im);
+    else rp_remember_rejection_capture(&im);
     bool unavailable = home_name_unavailable;
     frame_free(&im);
     ESTOY("en la fila, sobre «%s»%s", seen, exact ? " (es el buscado, exacto)" : "");
@@ -647,6 +664,8 @@ static int find_on_row(const Action *a) {
   if ((stable_home_name ? nav_capture_fresh(&im, name_deadline) : nav_capture(&im))) return -1;
   char seen[256];
   bool exact = home_name_is(&im, a->title, a->category, baseline, stable_home_name, name_deadline, seen, sizeof(seen));
+  if (exact) rp_remember_exact_target(&im);
+  else rp_remember_rejection_capture(&im);
   bool unavailable = home_name_unavailable;
   ESTOY("en el primer título de la fila: «%s»%s", seen, exact ? " (es el buscado, exacto)" : "");
   if (unavailable) { frame_free(&im); return -1; }
@@ -664,6 +683,8 @@ static int find_on_row(const Action *a) {
     if (sc >= MATCH_MIN && sc > best) { best = sc; found = k; }
     free(c);
   }
+  if (found == 0) rp_remember_exact_target(&im);
+  else rp_remember_rejection_capture(&im);
   frame_free(&im);
   if (found < 0) {
     PLAN("ningún mosaico de la fila se parece a «%s»: buscarlo en la biblioteca", a->title);
@@ -2254,7 +2275,8 @@ static int picture_match(const Image *im, int col, int top, int category, int pl
 // The scan index is only a navigation hint. A mismatch asks the caller to search the current library.
 #include "youtube_status.inc"
 
-static int goto_library_place(const Action *a) {
+static int goto_library_place(const Action *a, bool *confirmed_by_index) {
+  if (confirmed_by_index) *confirmed_by_index = false;
   int total;
   bool by_name;
   if (enter_library(&total, &by_name)) return -1;
@@ -2285,7 +2307,12 @@ static int goto_library_place(const Action *a) {
   char seen[256] = "";
   bool exact = col == cols && lib_name_is(&im, col, top, a->title, seen, sizeof(seen));
   int visual = col == cols ? picture_match(&im, col, top, a->category, a->index, a->title) : 0;
-  if (indexed_picture_is_confirmed(visual, exact)) {
+  bool confirmed = indexed_picture_is_confirmed(visual, exact);
+  if (exact) rp_remember_exact_target(&im);
+  else if (visual == 1) rp_remember_rejected_candidate(&im);
+  else rp_remember_rejection_capture(&im);
+  if (confirmed) {
+    if (confirmed_by_index) *confirmed_by_index = true;
     frame_free(&im);
     ESTOY("sobre «%s», título %d de la biblioteca (imagen y nombre exactos)", a->title, a->index);
     return 1;
@@ -2353,20 +2380,28 @@ static int find_in_library(const Action *a) {
     if (nav_capture(&im)) return -1;
     int col = -1, top = 0;
     for (int retry = 0; !find_focus(&im, &col, &top); retry++) {  // the grid may still be scrolling (as capture_focus)
-      frame_free(&im);
       if (retry == 9) {
+        rp_remember_rejected_candidate(&im);
+        frame_free(&im);
         fprintf(stderr, "rp: no encuentro la selección en la biblioteca\n");
         return -1;
       }
+      rp_remember_rejection_capture(&im);
+      frame_free(&im);
       sleep_ms(300);
       if (nav_capture(&im)) return -1;
     }
     // A dropped move must never authorize launching another app. Identity is checked at the observed focus.
     int visual = confirm_library_picture(a, &im, col, top, reference);
-    if (visual < 0) { frame_free(&im); return -1; }
+    if (visual < 0) {
+      rp_remember_rejected_candidate(&im);
+      frame_free(&im);
+      return -1;
+    }
     char seen[256];
     bool exact = lib_name_is(&im, col, top, a->title, seen, sizeof(seen));
     if (reference > 0 && indexed_picture_is_confirmed(visual, exact)) {
+      rp_remember_exact_target(&im);
       frame_free(&im);
       ESTOY("«%s» confirmado por imagen y nombre en la biblioteca actual, columna %d (referencia %d del escaneo)",
             a->title, col + 1, reference);
@@ -2377,6 +2412,7 @@ static int find_in_library(const Action *a) {
     if (!landed(idx, col, top, prev_top, seen)) {
       ESTOY("la selección no quedó en el título %d (columna %d, altura %d, «%s»): se acabó la lista", idx + 1,
             col + 1, top, seen);
+      rp_remember_rejection_capture(&im);
       frame_free(&im);
       return unconfirmed ? RP_SEARCH_UNCONFIRMED : RP_SEARCH_ABSENT;
     }
@@ -2385,9 +2421,15 @@ static int find_in_library(const Action *a) {
     ESTOY("en el título %d de la biblioteca (fila %d, columna %d): «%s»%s", idx + 1, idx / 5 + 1, col + 1, seen,
           exact ? " (es el buscado, exacto)" : "");
     int candidate = exact ? library_candidate_decision(a->category, a->title, reference, visual, exact) : 0;
+    if (candidate != RP_SEARCH_CONFIRMED) {
+      if (exact) rp_remember_exact_target(&im);
+      else if (visual == 1) rp_remember_rejected_candidate(&im);
+      else rp_remember_rejection_capture(&im);
+    }
     if (candidate == RP_SEARCH_CONFIRMED) {
       if (visual != 1 && a->category == RP_CAT_MEDIA && youtube_title_name(a->title))
         youtube_library_match_signature = -1;
+      rp_remember_exact_target(&im);
       frame_free(&im);
       return settle_match(a->title, idx, col, top, by_name);
     }
@@ -2424,15 +2466,23 @@ static int find_in_library(const Action *a) {
         if (find_focus(&im, &col, &top)) {
           int jump_visual = confirm_library_picture(a, &im, col, top, reference);
           if (jump_visual < 0) {
+            rp_remember_rejected_candidate(&im);
             frame_free(&im);
             return -1;
           }
           exact = lib_name_is(&im, col, top, a->title, seen, sizeof(seen));
           ESTOY("en el título %d de la biblioteca (columna %d): «%s»%s", jump + 1, col + 1, seen,
                 exact ? " (es el buscado, exacto)" : "");
-          frame_free(&im);
           int jump_candidate = exact ? library_candidate_decision(a->category, a->title, reference,
                                                                   jump_visual, exact) : 0;
+          if (jump_candidate != RP_SEARCH_CONFIRMED) {
+            if (exact) rp_remember_exact_target(&im);
+            else if (jump_visual == 1) rp_remember_rejected_candidate(&im);
+            else rp_remember_rejection_capture(&im);
+          } else {
+            rp_remember_exact_target(&im);
+          }
+          frame_free(&im);
           if (jump_candidate == RP_SEARCH_CONFIRMED) {
             if (jump_visual != 1 && a->category == RP_CAT_MEDIA && youtube_title_name(a->title))
               youtube_library_match_signature = -1;
@@ -2447,6 +2497,7 @@ static int find_in_library(const Action *a) {
           tap(RP_DPAD_LEFT, (jump - idx) % 5);
           sleep_ms(600);
         } else {
+          rp_remember_rejected_candidate(&im);
           frame_free(&im);
           return -1;
         }
@@ -2693,7 +2744,11 @@ static int row_capture(Image *im) {
   for (int i = 0; i < 6; i++) {
     sleep_ms(150);
     Image next;
-    if (nav_capture(&next)) { frame_free(im); return -1; }
+    if (nav_capture(&next)) {
+      rp_remember_rejection_capture(im);
+      frame_free(im);
+      return -1;
+    }
     RowSig a, b;
     row_sig(im, 0, 120, REF_W, 180, &a);
     row_sig(&next, 0, 120, REF_W, 180, &b);

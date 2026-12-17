@@ -1,10 +1,14 @@
 """Offline checks for the local app API. No PS5 or Home Assistant connection."""
 
 import json
+import os
 import stat
+import struct
 import sys
+import tempfile
 import threading
 import unittest
+import zlib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -18,6 +22,16 @@ import controllers  # noqa: E402
 import bluetooth_power  # noqa: E402
 import server  # noqa: E402
 import library_scan  # noqa: E402
+
+
+def png_fixture():
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data +
+                struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+    return (b"\x89PNG\r\n\x1a\n" +
+            chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(b"\x00\x18\x60\xa0")) +
+            chunk(b"IEND", b""))
 
 
 class DdpTests(unittest.TestCase):
@@ -271,6 +285,66 @@ class ControllerArchiveTests(unittest.TestCase):
 
 
 class AppTests(unittest.TestCase):
+    def test_last_rejection_capture_is_full_png_and_only_served_through_ingress(self):
+        png = png_fixture()
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            (data / "last-visual-rejection.png").write_bytes(png)
+            httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+            httpd.ingress = True
+            worker = threading.Thread(target=httpd.serve_forever, daemon=True)
+            worker.start()
+            url = f"http://127.0.0.1:{httpd.server_port}/diagnostics/last-rejection.png"
+            try:
+                with (mock.patch.object(server, "RP_DATA", data),
+                      mock.patch.object(server, "snapshot", return_value={
+                          "console_state": "unknown", "console_ip": "192.168.1.8"})):
+                    with urlopen(f"http://127.0.0.1:{httpd.server_port}/", timeout=3) as response:
+                        self.assertIn("diagnostics/last-rejection.png", response.read().decode())
+                    with urlopen(url, timeout=3) as response:
+                        self.assertEqual(response.headers["Content-Type"], "image/png")
+                        self.assertEqual(response.read(), png)
+                    (data / "last-visual-rejection.png").write_bytes(png[:-8])
+                    with self.assertRaises(HTTPError) as truncated:
+                        urlopen(url, timeout=3)
+                    self.assertEqual(truncated.exception.code, 404)
+                    truncated.exception.close()
+                    (data / "last-visual-rejection.png").write_bytes(png)
+                    duplicate = data / "duplicate.png"
+                    duplicate.hardlink_to(data / "last-visual-rejection.png")
+                    with self.assertRaises(HTTPError) as linked:
+                        urlopen(url, timeout=3)
+                    self.assertEqual(linked.exception.code, 404)
+                    linked.exception.close()
+                    duplicate.unlink()
+                    outside = data / "outside.png"
+                    outside.write_bytes(png)
+                    (data / "last-visual-rejection.png").unlink()
+                    (data / "last-visual-rejection.png").symlink_to(outside)
+                    with self.assertRaises(HTTPError) as symlink:
+                        urlopen(url, timeout=3)
+                    self.assertEqual(symlink.exception.code, 404)
+                    symlink.exception.close()
+                    (data / "last-visual-rejection.png").unlink()
+                    if hasattr(os, "mkfifo"):
+                        fifo = data / "last-visual-rejection.png"
+                        os.mkfifo(fifo)
+                        with self.assertRaises(HTTPError) as non_regular:
+                            urlopen(url, timeout=3)
+                        self.assertEqual(non_regular.exception.code, 404)
+                        non_regular.exception.close()
+                        fifo.unlink()
+                    (data / "last-visual-rejection.png").write_bytes(png)
+                    httpd.ingress = False
+                    with self.assertRaises(HTTPError) as denied:
+                        urlopen(url, timeout=3)
+                    self.assertEqual(denied.exception.code, 404)
+                    denied.exception.close()
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                worker.join(timeout=3)
+
     def test_live_controller_routes_are_local_and_use_one_session(self):
         httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         httpd.ingress = False
@@ -387,7 +461,7 @@ class AppTests(unittest.TestCase):
             with urlopen(base + "/health", timeout=3) as response:
                 health = json.load(response)
             self.assertTrue(health["ok"])
-            self.assertEqual(health["version"], "0.3.39")
+            self.assertEqual(health["version"], "0.3.40")
             for mode in ("on", "rest", "unknown", "not_configured"):
                 status = {"console_state": mode, "console_ip": "192.168.1.50" if mode != "not_configured" else None}
                 with mock.patch.object(server, "snapshot", return_value=status):

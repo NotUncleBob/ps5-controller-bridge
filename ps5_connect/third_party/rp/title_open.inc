@@ -28,6 +28,7 @@ static void report_youtube_match(int where, int signature, bool image_match) {
 }
 
 static int goto_title(const Action *a) {
+  rp_clear_rejection_capture();
   const Action requested = *a;
   Action target = requested;
   bool automatic = a->category == RP_CAT_AUTO;
@@ -35,6 +36,7 @@ static int goto_title(const Action *a) {
   int category_count = automatic ? 2 : 1;
   int where = 0;  // 1 row, 2 library
   bool by_picture = false;
+  bool confirmed_by_index = false;
   bool unconfirmed_candidate = false;
   youtube_row_match_signature = 0;
   youtube_library_match_signature = 0;
@@ -56,20 +58,30 @@ static int goto_title(const Action *a) {
     else
       PLAN("ir al inicio, pasar a %s, buscar «%s» en la fila y, si no está, en la biblioteca%s", cat, a->title,
            a->open ? "; al tenerlo seguro, abrirlo con ✕" : "; al tenerlo seguro, dejarlo seleccionado");
-    if (home_and_tab(a->category)) return -1;
+    if (home_and_tab(a->category)) {
+      RP_TRACE_EVENT("title_search", "home_navigation_failed", (unsigned)attempt);
+      return -1;
+    }
     // First the row by picture, before any OCR (the user's rule, 2026-11-11): the title asked for is often on it.
     int r = row_by_picture(a);
-    if (r < 0) return -1;
+    if (r < 0) {
+      RP_TRACE_EVENT("title_search", "row_capture_failed", (unsigned)attempt);
+      return -1;
+    }
     if (r != RP_SEARCH_CONFIRMED && media_row_candidate_seen) unconfirmed_candidate = true;
     by_picture = r == 1;
     // A scan index says nothing about visibility or the current appearance of a home-row icon. If image matching
     // misses (or the target is off the visible part), reset/search the row by exact name before using the library.
     if (!by_picture) r = find_on_row(a);
-    if (r < 0) return -1;
+    if (r < 0) {
+      RP_TRACE_EVENT("title_search", "row_unavailable", (unsigned)attempt);
+      return -1;
+    }
     if (r == RP_SEARCH_UNCONFIRMED) unconfirmed_candidate = true;
     if (r == RP_SEARCH_CONFIRMED) where = 1;
     else if (a->index) {
-      r = goto_library_place(a);
+      bool indexed_confirmation = false;
+      r = goto_library_place(a, &indexed_confirmation);
       // A cover match at the cached position with a different visible name is evidence that the scan index may
       // have shifted (for example, after installing or removing an app). Keep that evidence across live recovery.
       if (r == RP_SEARCH_UNCONFIRMED) unconfirmed_candidate = true;
@@ -77,13 +89,23 @@ static int goto_title(const Action *a) {
         PLAN("el índice guardado no permitió confirmar «%s»: recuperar desde el inicio y buscar su identidad", a->title);
         if (home_and_tab(a->category)) return -1;
         r = find_in_library(a);
+        indexed_confirmation = false;
       }
-      if (r < 0) return -1;
+      if (r < 0) {
+        RP_TRACE_EVENT("title_search", "library_capture_failed", (unsigned)attempt);
+        return -1;
+      }
       if (r == RP_SEARCH_UNCONFIRMED) unconfirmed_candidate = true;
-      if (r == RP_SEARCH_CONFIRMED) where = 2;
+      if (r == RP_SEARCH_CONFIRMED) {
+        where = 2;
+        confirmed_by_index = indexed_confirmation;
+      }
     } else {
       r = find_in_library(a);
-      if (r < 0) return -1;
+      if (r < 0) {
+        RP_TRACE_EVENT("title_search", "library_capture_failed", (unsigned)attempt);
+        return -1;
+      }
       if (r == RP_SEARCH_UNCONFIRMED) unconfirmed_candidate = true;
       if (r == RP_SEARCH_CONFIRMED) where = 2;
     }
@@ -92,10 +114,15 @@ static int goto_title(const Action *a) {
     if (unconfirmed_candidate) break;
   }
   if (!where) {
+    RP_TRACE_EVENT("title_search", unconfirmed_candidate ? "unconfirmed_candidate" : "not_found",
+                   (unsigned)category_count);
     fprintf(stderr, "rp: no encontré «%s» en %s\n", a->title,
             a->category == RP_CAT_GAME ? "Juegos" : "Multimedia");
     return -1;
   }
+  const char *confirmation = where == 1 && by_picture ? "confirmed_art" :
+                             where == 2 && confirmed_by_index ? "confirmed_index" : "confirmed";
+  RP_TRACE_EVENT(where == 1 ? "selection_row" : "selection_library", confirmation, 1);
   if (a->open && youtube_media_title(a)) {
     int signature = where == 1 ? (by_picture ? youtube_row_match_signature : -1)
                                : youtube_library_match_signature;
@@ -107,8 +134,11 @@ static int goto_title(const Action *a) {
   if (where == 1 && by_picture) {
     // Told by pictures a moment ago, with nothing pressed since: ✕ starts it.
     PLAN("«%s» seleccionado en la fila (por imagen): ✕ para abrirlo", a->title);
+    RP_TRACE_EVENT("open_row", "tap_requested", 1);
     tap(RP_CROSS, 1);
+    RP_TRACE_EVENT("open_row", "tap_returned", 1);
     sleep_ms(500);
+    RP_TRACE_EVENT("open_row", "launch_unverified", 0);
   } else if (where == 1) {
     // On the row ✕ starts the title: one more fresh picture right before it, with the exact name.
     Image im;
@@ -122,14 +152,18 @@ static int goto_title(const Action *a) {
       return -1;
     }
     PLAN("el nombre sigue siendo «%s» en una captura nueva: ✕ para abrirlo", a->title);
+    RP_TRACE_EVENT("open_row", "tap_requested", 1);
     tap(RP_CROSS, 1);
+    RP_TRACE_EVENT("open_row", "tap_returned", 1);
     sleep_ms(500);
+    RP_TRACE_EVENT("open_row", "launch_unverified", 0);
   } else {
     // In the library ✕ opens the title's page; its name is checked once more, exact, then ✕ on «Jugar» / «Iniciar».
     // The title is already sure (by picture, or by name and neighbors), as sure as on the row, where one ✕ starts it.
     // So no second check of the name on its page: reading it over the game's art stopped Devil May Cry 5 before
     // «Jugar» (2026-11-12; the user's call). Only that the page opened: the library's selection border is gone.
     PLAN("✕ abre la página de «%s» y, cuando se abra, ✕ en «Jugar»", a->title);
+    RP_TRACE_EVENT("open_library", "page_tap_requested", 1);
     tap(RP_CROSS, 1);
     bool opened = false;
     for (int t = 0; t < 15 && !opened && !S.quit && !interrupted; t++) {
@@ -138,14 +172,19 @@ static int goto_title(const Action *a) {
       int c = -1, top = 0;
       if (nav_capture(&im)) return -1;
       opened = !find_focus(&im, &c, &top);
+      if (!opened) rp_remember_exact_target(&im);
       frame_free(&im);
     }
     if (!opened) {
+      RP_TRACE_EVENT("open_library", "page_not_open", 0);
       fprintf(stderr, "rp: la página de «%s» no se abrió; no lo inicio\n", a->title);
       return -1;
     }
+    RP_TRACE_EVENT("open_library", "page_confirmed", 1);
     sleep_ms(1200);  // the page fades in and its «Jugar» takes the focus
+    RP_TRACE_EVENT("open_library", "launch_tap_requested", 1);
     tap(RP_CROSS, 1);
+    RP_TRACE_EVENT("open_library", "launch_tap_returned", 1);
     sleep_ms(500);
   }
   printf("abierto: «%s»\n", a->title);

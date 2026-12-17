@@ -17,6 +17,20 @@ ACCOUNT = "AQIDBAUGBwg="
 
 
 class RemotePlayTests(unittest.TestCase):
+    def test_non_open_remote_play_actions_keep_the_short_process_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "remote_play"
+            data.mkdir()
+            client = remote_play.RemotePlay(data)
+            with (mock.patch.object(client, "profiles", return_value=["user_7"]),
+                  mock.patch.object(remote_play.fcntl, "flock"),
+                  mock.patch.object(remote_play.subprocess, "run",
+                                    return_value=subprocess.CompletedProcess([], 0, "", "")) as run):
+                client.verify_session("192.168.1.8", "user_7")
+                self.assertEqual(run.call_args.kwargs["timeout"], 90)
+                client.confirm_home("192.168.1.8", "user_7")
+                self.assertEqual(run.call_args.kwargs["timeout"], 90)
+
     def test_verify_reports_final_failure_instead_of_transient_retry(self):
         retry = "rp: no respondió a la solicitud de sesión; reintento en 3 s\n"
         self.assertEqual(remote_play.session_failure(retry + "rp: no conectó"), "connect_failed")
@@ -149,6 +163,88 @@ class RemotePlayTests(unittest.TestCase):
             messages = "\n".join(record.getMessage() for record in captured.records)
             self.assertIn("route=fila artwork=youtube", messages)
             self.assertNotIn("private pairing detail", messages)
+
+    def test_open_logs_only_allowlisted_trace_events_on_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "data"
+            data.mkdir()
+            client = remote_play.RemotePlay(data)
+            report = (
+                "PS5_CONNECT_TRACE stage=frame_stability reason=deadline_expired count=3\n"
+                "PS5_CONNECT_TRACE stage=selection_row reason=unconfirmed count=1\n"
+                "PS5_CONNECT_TRACE stage=title_search reason=row_unavailable count=0\n"
+                "PS5_CONNECT_TRACE stage=frame_stability reason=private_detail count=9\n"
+                "chiaki E: private pairing detail\n"
+            )
+            with (mock.patch.object(client, "profiles", return_value=["user_7"]),
+                  mock.patch.object(remote_play.fcntl, "flock"),
+                  mock.patch.object(remote_play.subprocess, "run",
+                                    return_value=subprocess.CompletedProcess([], 1, "", report))):
+                with self.assertLogs("ps5_connect.host", level="INFO") as captured:
+                    with self.assertRaises(remote_play.RemotePlayActionError):
+                        client.open_title("192.168.1.8", "user_7", "YouTube", "spa",
+                                          category="media")
+            messages = "\n".join(record.getMessage() for record in captured.records)
+            self.assertIn("stage=frame_stability reason=deadline_expired count=3", messages)
+            self.assertIn("stage=selection_row reason=unconfirmed count=1", messages)
+            self.assertIn("stage=title_search reason=row_unavailable count=0", messages)
+            self.assertNotIn("stage=open_row reason=tap_requested", messages)
+            self.assertNotIn("private_detail", messages)
+            self.assertNotIn("private pairing detail", messages)
+
+    def test_safe_trace_events_accept_only_known_stage_reasons(self):
+        report = (
+            "PS5_CONNECT_TRACE stage=open_row reason=tap_requested count=1\n"
+            "PS5_CONNECT_TRACE stage=frame_stability reason=deadline_expired count=3\n"
+            "PS5_CONNECT_TRACE stage=frame_stability reason=roi_changed count=2\n"
+            "PS5_CONNECT_TRACE stage=frame_stability reason=overlay_cleared count=2\n"
+            "PS5_CONNECT_TRACE stage=frame_stability reason=private_detail count=9\n"
+            "PS5_CONNECT_TRACE stage=unknown reason=tap_requested count=1\n"
+            "PS5_CONNECT_TRACE stage=open_row reason=tap_requested count=9999999\n"
+            "private pairing detail\n"
+        )
+        self.assertEqual(remote_play.safe_trace_events(report), [
+            "PS5_CONNECT_TRACE stage=open_row reason=tap_requested count=1",
+            "PS5_CONNECT_TRACE stage=frame_stability reason=deadline_expired count=3",
+            "PS5_CONNECT_TRACE stage=frame_stability reason=roi_changed count=2",
+        ])
+
+    def test_open_timeout_logs_allowlisted_partial_trace_without_private_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "remote_play"
+            data.mkdir()
+            client = remote_play.RemotePlay(data)
+            partial = ("PS5_CONNECT_TRACE stage=selection_row reason=unconfirmed count=1\n"
+                       "private pairing detail\n").encode()
+            timeout = subprocess.TimeoutExpired(["rp"], 240, stderr=partial)
+            with (mock.patch.object(client, "profiles", return_value=["user_7"]),
+                  mock.patch.object(remote_play.fcntl, "flock"),
+                  mock.patch.object(remote_play.subprocess, "run", side_effect=timeout)):
+                with self.assertLogs("ps5_connect.host", level="INFO") as captured:
+                    with self.assertRaises(remote_play.RemotePlayActionError):
+                        client.open_title("192.168.1.8", "user_7", "YouTube", "spa",
+                                          category="media")
+            messages = "\n".join(record.getMessage() for record in captured.records)
+            self.assertIn("stage=selection_row reason=unconfirmed count=1", messages)
+            self.assertIn("timed out", messages)
+            self.assertNotIn("private pairing detail", messages)
+
+    def test_open_passes_fixed_rejection_capture_path_to_remote_play(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "remote_play"
+            data.mkdir()
+            client = remote_play.RemotePlay(data)
+            with (mock.patch.object(client, "profiles", return_value=["user_7"]),
+                  mock.patch.object(remote_play.fcntl, "flock"),
+                  mock.patch.object(remote_play.subprocess, "run",
+                                    return_value=subprocess.CompletedProcess([], 0, "", "")) as run):
+                client.open_title("192.168.1.8", "user_7", "YouTube", "spa",
+                                  category="media")
+            self.assertEqual(run.call_args.kwargs["env"]["RP_REJECTION_CAPTURE_PATH"],
+                             str(data / "last-visual-rejection.png"))
+            self.assertEqual(run.call_args.kwargs["timeout"], 240)
 
     def test_alternate_youtube_icon_is_not_used_for_other_titles_or_categories(self):
         with tempfile.TemporaryDirectory() as tmp:

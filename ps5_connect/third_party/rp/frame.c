@@ -11,6 +11,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <io.h>
+#define rp_frame_fdopen _fdopen
+#define rp_frame_close _close
+#else
+#include <unistd.h>
+#define rp_frame_fdopen fdopen
+#define rp_frame_close close
+#endif
 
 NalInfo nal_scan(const uint8_t *b, size_t n, bool hevc) {
   NalInfo r = {0};
@@ -178,14 +187,18 @@ int frame_resize(Image *img, int w, int h) {
   return 0;
 }
 
-int frame_write_png(const Image *img, const char *path, char *err, size_t err_size) {
+static int frame_encode_png(const Image *img, AVPacket **encoded, char *err, size_t err_size) {
+  *encoded = NULL;
+  if (!img || !img->rgb || img->w <= 0 || img->h <= 0) {
+    snprintf(err, err_size, "la imagen RGB no es válida");
+    return -1;
+  }
   const AVCodec *codec = avcodec_find_encoder(AV_CODEC_ID_PNG);
   if (!codec) { snprintf(err, err_size, "este FFmpeg no trae el codificador PNG"); return -1; }
   AVCodecContext *ctx = avcodec_alloc_context3(codec);
   AVFrame *fr = av_frame_alloc();
   AVPacket *pkt = av_packet_alloc();
   int rc = -1;
-  FILE *f = NULL;
   if (!ctx || !fr || !pkt) { snprintf(err, err_size, "sin memoria"); goto out; }
   ctx->width = img->w;
   ctx->height = img->h;
@@ -195,16 +208,66 @@ int frame_write_png(const Image *img, const char *path, char *err, size_t err_si
   fr->width = img->w;
   fr->height = img->h;
   fr->format = AV_PIX_FMT_RGB24;
-  av_image_fill_arrays(fr->data, fr->linesize, img->rgb, AV_PIX_FMT_RGB24, img->w, img->h, 1);
+  if (av_image_fill_arrays(fr->data, fr->linesize, img->rgb, AV_PIX_FMT_RGB24, img->w, img->h, 1) < 0) {
+    snprintf(err, err_size, "no pude preparar la imagen RGB");
+    goto out;
+  }
   if (avcodec_send_frame(ctx, fr) < 0 || avcodec_receive_packet(ctx, pkt) < 0) { snprintf(err, err_size, "no pude codificar el PNG"); goto out; }
-  f = fopen(path, "wb");
-  if (!f || fwrite(pkt->data, 1, pkt->size, f) != (size_t)pkt->size) { snprintf(err, err_size, "no pude escribir %s", path); goto out; }
+  *encoded = pkt;
+  pkt = NULL;
   rc = 0;
 out:
-  if (f) fclose(f);
   av_packet_free(&pkt);
   av_frame_free(&fr);
   avcodec_free_context(&ctx);
+  return rc;
+}
+
+static int frame_write_png_packet(const AVPacket *pkt, FILE *f, char *err, size_t err_size) {
+  if (fwrite(pkt->data, 1, pkt->size, f) != (size_t)pkt->size || ferror(f)) {
+    snprintf(err, err_size, "no pude escribir el PNG");
+    return -1;
+  }
+  return 0;
+}
+
+int frame_write_png_fd(const Image *img, int fd, char *err, size_t err_size) {
+  AVPacket *pkt = NULL;
+  if (frame_encode_png(img, &pkt, err, err_size)) {
+    rp_frame_close(fd);
+    return -1;
+  }
+  FILE *f = rp_frame_fdopen(fd, "wb");
+  if (!f) {
+    rp_frame_close(fd);
+    av_packet_free(&pkt);
+    snprintf(err, err_size, "no pude abrir el descriptor del PNG");
+    return -1;
+  }
+  int rc = frame_write_png_packet(pkt, f, err, err_size);
+  if (fclose(f)) {
+    if (!rc) snprintf(err, err_size, "no pude cerrar el descriptor del PNG");
+    rc = -1;
+  }
+  av_packet_free(&pkt);
+  return rc;
+}
+
+int frame_write_png(const Image *img, const char *path, char *err, size_t err_size) {
+  AVPacket *pkt = NULL;
+  if (frame_encode_png(img, &pkt, err, err_size)) return -1;
+  FILE *f = fopen(path, "wb");
+  if (!f) {
+    av_packet_free(&pkt);
+    snprintf(err, err_size, "no pude abrir %s", path);
+    return -1;
+  }
+  int rc = frame_write_png_packet(pkt, f, err, err_size);
+  if (fclose(f)) {
+    if (!rc) snprintf(err, err_size, "no pude cerrar %s", path);
+    rc = -1;
+  }
+  av_packet_free(&pkt);
   return rc;
 }
 

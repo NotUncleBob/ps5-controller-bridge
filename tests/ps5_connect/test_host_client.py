@@ -35,6 +35,15 @@ class HostClientTests(unittest.TestCase):
         self.assertEqual(request.call_args.args[1]["title"], "YouTube")
         self.assertEqual(request.call_args.args[1]["category"], "app")
 
+    def test_scanned_title_waits_for_the_full_bounded_library_search(self):
+        request = Mock(return_value={"confirmed": True, "title_id": "PPSA01650"})
+        CLIENT._request = request
+
+        result = CLIENT.open_scanned_title("192.168.1.50", "user_7", "PPSA01650", "YouTube")
+
+        self.assertEqual(result, {"confirmed": True, "title_id": "PPSA01650"})
+        self.assertEqual(request.call_args.kwargs["timeout"], 250)
+
 
 if __name__ == "__main__":
     unittest.main()

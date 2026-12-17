@@ -155,3 +155,11 @@ target_compile_options(rp_home_name_unit PRIVATE -Wall -Wextra -Wno-unused-param
 if(WIN32)
   target_link_libraries(rp_home_name_unit -static)
 endif()
+
+add_executable(rp_frame_unit tests/frame_write.c frame.c)
+target_include_directories(rp_frame_unit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${FFMPEG_INCLUDE_DIRS})
+target_compile_options(rp_frame_unit PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_link_libraries(rp_frame_unit ${FFMPEG_LIBRARIES} Threads::Threads ${CMAKE_DL_LIBS})
+if(WIN32)
+  target_link_libraries(rp_frame_unit -static)
+endif()

@@ -37,7 +37,9 @@ static int row_by_alternate_picture(const Action *a, const char *cover) {
   bool moved = false;
   for (int view = 0; view < 2; view++) {
     if (row_capture(&im)) return -1;
+    rp_remember_rejection_capture(&im);
     at = row_identify_alternate(&im, cover, &signature);
+    if (at >= 0 || at == -2) rp_remember_rejected_candidate(&im);
     if (at >= 0 || at == -2) break;
     frame_free(&im);
     if (S.quit || interrupted) return -1;
@@ -83,7 +85,9 @@ static int row_by_alternate_picture(const Action *a, const char *cover) {
     tap(moves < 0 ? RP_DPAD_LEFT : RP_DPAD_RIGHT, abs(moves));
     sleep_ms(500);
     if (row_capture(&im)) return -1;
+    rp_remember_rejection_capture(&im);
     at = row_identify_alternate(&im, cover, &signature);
+    if (at >= 0 || at == -2) rp_remember_rejected_candidate(&im);
     if (at == -2 || at < 0) { frame_free(&im); break; }
   }
   // After moving, only the same unique artwork at the selected tile plus the repeated exact label can confirm it.
@@ -122,11 +126,13 @@ static int row_by_picture(const Action *a) {
   bool moved = false;
   for (int view = 0; view < 2; view++) {
     if (row_capture(&im)) return -1;
+    rp_remember_rejection_capture(&im);
     double t0 = elapsed();
     row_identify(&im, dir, cat, who, d, place);
     say("fila por imagen: %.0f ms", (elapsed() - t0) * 1000);
     row_say(who, d);
     at = row_unique_place(who, place);
+    if (at >= 0 || at == -2) rp_remember_rejected_candidate(&im);
     if (at == -2) {
       frame_free(&im);
       PLAN("veo más de una versión del icono de «%s»: sigo por el nombre exacto", a->title);
@@ -185,10 +191,12 @@ static int row_by_picture(const Action *a) {
     tap(moves < 0 ? RP_DPAD_LEFT : RP_DPAD_RIGHT, abs(moves));
     sleep_ms(500);
     if (row_capture(&im)) return -1;
+    rp_remember_rejection_capture(&im);
     row_identify(&im, dir, cat, who, d, place);
     row_say(who, d);
     at = -1;
     at = row_unique_place(who, place);
+    if (at >= 0 || at == -2) rp_remember_rejected_candidate(&im);
     // Neighbors are observations, not proof of the selected title. New/unknown apps and selection backgrounds
     // must not veto a clear target match, or authorize a launch when the target itself cannot be confirmed.
     if (at == 0) {

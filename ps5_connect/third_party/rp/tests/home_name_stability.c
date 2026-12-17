@@ -4,6 +4,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <direct.h>
+#include <io.h>
+#define unlink _unlink
+#define rmdir _rmdir
+#define test_fdopen _fdopen
+#define test_close _close
+static char *temp_dir(char *path) { return _mktemp_s(path, strlen(path) + 1) || _mkdir(path) ? NULL : path; }
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+static char *temp_dir(char *path) { return mkdtemp(path); }
+#define test_fdopen fdopen
+#define test_close close
+#endif
 #include "../parse.h"
 
 #define REF_W 1920
@@ -22,6 +37,17 @@ static int source_count, source_at, captures, waits, ocr_calls, box_calls, legac
 static const char *label_text[8] = {"", "YouTube", "ProsperoSunshine", "joined the party", "YouTube Max'd", "YouTube"};
 static bool truncate_narrow_youtube, partial_notice_on_wide_box;
 static int ocr_advance_ms;
+static char trace_log[4096];
+static Image saved_frame;
+static int saved_writes;
+static bool png_write_error;
+
+static void test_trace_event(const char *stage, const char *reason, unsigned count) {
+  char line[160];
+  snprintf(line, sizeof(line), "PS5_CONNECT_TRACE stage=%s reason=%s count=%u\n", stage, reason, count);
+  strncat(trace_log, line, sizeof(trace_log) - strlen(trace_log) - 1);
+}
+#define RP_TRACE_EVENT(stage, reason, count) test_trace_event(stage, reason, count)
 
 static void set_box(uint8_t *rgb, int x1, int y1, int x2, int y2, uint8_t value) {
   for (int y = y1; y < y2; y++)
@@ -60,7 +86,21 @@ static int nav_capture_fresh(Image *im, double deadline) { (void)deadline; retur
 
 static void sleep_ms(int ms) { waits += ms; }
 static void frame_free(Image *im) { free(im->rgb); memset(im, 0, sizeof(*im)); }
+static int frame_write_png_fd(const Image *im, int fd, char *err, size_t err_size) {
+  (void)err; (void)err_size;
+  FILE *file = test_fdopen(fd, "wb");
+  if (!file) { test_close(fd); return -1; }
+  frame_free(&saved_frame);
+  saved_frame.w = im->w; saved_frame.h = im->h;
+  saved_frame.rgb = malloc((size_t)im->w * im->h * 3);
+  if (!saved_frame.rgb) { fclose(file); return -1; }
+  memcpy(saved_frame.rgb, im->rgb, (size_t)im->w * im->h * 3);
+  saved_writes++;
+  fputs(png_write_error ? "partial" : "test-png", file);
+  return fclose(file) || png_write_error ? -1 : 0;
+}
 static void say(const char *fmt, ...) { (void)fmt; }
+#include "../rejection_capture.inc"
 static double elapsed(void) { return waits / 1000.0; }
 static bool youtube_title_name(const char *title) { return title && !strcmp(title, "YouTube"); }
 static void norm_title(const char *in, char *out, size_t size) {
@@ -122,6 +162,11 @@ static int failed;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failed++; } } while (0)
 
 static void reset(void) {
+  rp_clear_rejection_capture();
+  frame_free(&saved_frame);
+  saved_writes = 0;
+  png_write_error = false;
+  memset(trace_log, 0, sizeof(trace_log));
   memset(source, 0, sizeof(source));
   memset(source_seq, 0, sizeof(source_seq));
   memset(source_kind, 0, sizeof(source_kind));
@@ -159,6 +204,8 @@ int main(void) {
   CHECK(home_name_capture(&im, RP_CAT_MEDIA, "YouTube", deadline) == 0);
   CHECK(home_name_is(&im, "YouTube", RP_CAT_MEDIA, 0, false, 0, seen, sizeof(seen)));
   CHECK(captures == 2 && waits == 150 && ocr_calls == 1 && box_calls == 3 && !strcmp(seen, "YouTube"));
+  CHECK(strstr(trace_log, "stage=frame_stability reason=stable count=1") != NULL);
+  CHECK(strstr(trace_log, "stage=name_read reason=ocr_exact count=1") != NULL);
   frame_free(&im);
 
   reset();
@@ -166,6 +213,7 @@ int main(void) {
   CHECK(nav_capture(&im) == 0);
   CHECK(!home_name_is(&im, "YouTube", RP_CAT_MEDIA, 0, false, 0, seen, sizeof(seen)));
   CHECK(captures == 2 && ocr_calls == 1 && box_calls == 3 && !strcmp(seen, "YouTube Max'd"));
+  CHECK(strstr(trace_log, "stage=name_read reason=ocr_mismatch count=1") != NULL);
   frame_free(&im);
 
   reset();
@@ -201,6 +249,7 @@ int main(void) {
   CHECK(home_name_is(&im, "YouTube", RP_CAT_MEDIA, 0, false, 0, seen, sizeof(seen)));
   CHECK(captures == 4 && ocr_calls == 2 && !home_name_unavailable && !strcmp(seen, "YouTube") &&
         home_name_roi_hash(&im) == baseline);
+  CHECK(strstr(trace_log, "stage=frame_stability reason=roi_changed count=") != NULL);
   frame_free(&im);
 
   reset();
@@ -225,6 +274,10 @@ int main(void) {
   CHECK(!home_name_is(&im, "YouTube", RP_CAT_MEDIA, 0, false, 0, seen, sizeof(seen)));
   CHECK(captures == HOME_NAME_STABLE_PAIRS + 1 && ocr_calls == 0 && waits == HOME_NAME_STABLE_PAIRS * 150 &&
         home_name_unavailable && !seen[0]);
+  CHECK(strstr(trace_log, "stage=frame_stability reason=stable_pairs_exhausted count=8") != NULL);
+  CHECK(rp_rejection_image.rgb && rp_rejection_image.w == TEST_W && rp_rejection_image.h == TEST_H);
+  CHECK(rp_finish_rejection_capture(false, "/data/remote_play/last-visual-rejection.png") == 0);
+  CHECK(saved_writes == 0);
   frame_free(&im);
 
   reset();
@@ -234,6 +287,63 @@ int main(void) {
   strcpy(seen, "dirty");
   CHECK(!home_name_is(&im, "YouTube", RP_CAT_MEDIA, 0, false, 0, seen, sizeof(seen)));
   CHECK(ocr_calls == 0 && home_name_unavailable && !seen[0]);
+  CHECK(strstr(trace_log, "stage=frame_stability reason=fresh_frame_timeout count=0") != NULL);
+  CHECK(rp_rejection_image.rgb && rp_rejection_image.w == TEST_W && rp_rejection_image.h == TEST_H);
+  char capture_dir[128] = "rp-capture-XXXXXX", capture_path[192];
+  if (!temp_dir(capture_dir)) return 2;
+  int capture_path_len = snprintf(capture_path, sizeof(capture_path), "%s/latest.png", capture_dir);
+  if (capture_path_len < 0 || (size_t)capture_path_len >= sizeof(capture_path)) return 2;
+  FILE *old = fopen(capture_path, "wb");
+  CHECK(old != NULL);
+  if (old) { fputs("previous", old); fclose(old); }
+  png_write_error = true;
+  CHECK(rp_finish_rejection_capture(true, capture_path) == -1);
+  char file_data[32] = {0};
+  old = fopen(capture_path, "rb");
+  CHECK(old != NULL);
+  if (old) { fread(file_data, 1, sizeof(file_data) - 1, old); fclose(old); }
+  CHECK(!strcmp(file_data, "previous"));
+  png_write_error = false;
+  rp_remember_rejection_capture(&im);
+  CHECK(rp_finish_title_capture(true, false, capture_path) == 0);
+  CHECK(saved_writes == 1);  // A recovered open discards its intermediate rejection frame.
+  rp_remember_rejection_capture(&im);
+  CHECK(rp_finish_title_capture(false, true, capture_path) == 0);
+  CHECK(saved_writes == 1);  // A later unrelated failure cannot persist that frame.
+  rp_remember_rejection_capture(&im);
+  CHECK(rp_finish_title_capture(true, true, capture_path) == 1);
+  CHECK(saved_writes == 2);
+  CHECK(strstr(trace_log, "stage=rejection_capture reason=saved count=1") != NULL);
+  memset(file_data, 0, sizeof(file_data));
+  old = fopen(capture_path, "rb");
+  CHECK(old != NULL);
+  if (old) { fread(file_data, 1, sizeof(file_data) - 1, old); fclose(old); }
+  CHECK(!strcmp(file_data, "test-png"));
+  Image row_frame = {TEST_W, TEST_H, malloc(TEST_PIXELS)};
+  Image library_frame = {TEST_W, TEST_H, malloc(TEST_PIXELS)};
+  Image unrelated_frame = {TEST_W, TEST_H, malloc(TEST_PIXELS)};
+  CHECK(row_frame.rgb != NULL && library_frame.rgb != NULL && unrelated_frame.rgb != NULL);
+  if (row_frame.rgb && library_frame.rgb && unrelated_frame.rgb) {
+    memset(row_frame.rgb, 0x11, TEST_PIXELS);
+    memset(library_frame.rgb, 0x42, TEST_PIXELS);
+    memset(unrelated_frame.rgb, 0x73, TEST_PIXELS);
+    rp_remember_rejection_capture(&row_frame);
+    CHECK(rp_finish_title_capture(true, true, capture_path) == 1);
+    CHECK(saved_frame.w == TEST_W && saved_frame.h == TEST_H && saved_frame.rgb[0] == 0x11);
+    rp_remember_rejection_capture(&row_frame);  // Earlier row context.
+    rp_remember_rejected_candidate(&row_frame);  // Artwork-only YouTube candidate.
+    rp_remember_exact_target(&library_frame);  // Exact YouTube title before a later confirmation capture fails.
+    rp_remember_rejection_capture(&unrelated_frame);  // A transition without focus is lower priority.
+    rp_remember_rejected_candidate(&unrelated_frame);  // Max'd may share artwork, but its name is not exact.
+    CHECK(rp_finish_title_capture(true, true, capture_path) == 1);
+    CHECK(saved_frame.w == TEST_W && saved_frame.h == TEST_H && saved_frame.rgb[0] == 0x42);
+    CHECK(saved_writes == 4);
+  }
+  frame_free(&row_frame);
+  frame_free(&library_frame);
+  frame_free(&unrelated_frame);
+  unlink(capture_path);
+  rmdir(capture_dir);
   frame_free(&im);
 
   reset();

@@ -37,6 +37,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include "trace.h"
 #ifdef _WIN32
 #include <direct.h>  // _mkdir
 #include <io.h>
@@ -406,7 +407,7 @@ typedef struct {
   ChiakiSession session;
   pthread_mutex_t mutex;
   pthread_cond_t cond;
-  bool connected, quit, login_pin;
+  bool connected, quit, login_pin, local_stop_requested;
   bool prohibited;  // what is on screen may not be shown (cantdisplay_cb)
   char quit_reason[128];
   uint8_t header[4096];
@@ -476,18 +477,21 @@ static void audio_frame_cb(uint8_t *b, size_t n, void *u) { (void)b; (void)n; (v
 
 static void event_cb(ChiakiEvent *e, void *user) {
   (void)user;
+  bool peer_quit = false;
   pthread_mutex_lock(&S.mutex);
   switch (e->type) {
   case CHIAKI_EVENT_CONNECTED: S.connected = true; break;
   case CHIAKI_EVENT_QUIT:
     S.quit = true;
     snprintf(S.quit_reason, sizeof(S.quit_reason), "%s", chiaki_quit_reason_string(e->quit.reason));
+    peer_quit = !S.local_stop_requested;
     break;
   case CHIAKI_EVENT_LOGIN_PIN_REQUEST: S.login_pin = true; break;
   default: break;
   }
   pthread_cond_broadcast(&S.cond);
   pthread_mutex_unlock(&S.mutex);
+  if (peer_quit) RP_TRACE_EVENT("remote_session", "peer_quit", (unsigned)e->quit.reason);
 }
 
 // Waits until cond() holds, the session quits or ms pass. Returns cond().
@@ -771,7 +775,9 @@ static int run_session(const Profile *p, const Conf *conf, const Action *acts, i
     if (a->kind == ACT_PRESS) do_press(a);
     if (a->kind == ACT_HOME && go_home()) { rc = 1; break; }
     if (a->kind == ACT_GOTO) {
-      if (goto_title(a)) { rc = 1; break; }
+      int title_rc = goto_title(a);
+      rp_finish_title_capture(a->open, title_rc != 0, getenv("RP_REJECTION_CAPTURE_PATH"));
+      if (title_rc) { rc = 1; break; }
       continue;
     }
     if (a->kind == ACT_SCAN) {
@@ -826,6 +832,11 @@ static int run_session(const Profile *p, const Conf *conf, const Action *acts, i
   }
 
 stop:
+  rp_clear_rejection_capture();
+  pthread_mutex_lock(&S.mutex);
+  S.local_stop_requested = true;
+  pthread_mutex_unlock(&S.mutex);
+  RP_TRACE_EVENT("remote_session", "local_stop", 0);
   chiaki_session_stop(&S.session);
   chiaki_session_join(&S.session);
   chiaki_session_fini(&S.session);
