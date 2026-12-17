@@ -68,6 +68,9 @@ static atomic_bool saw_8b12;
 // The console accepted the session request but never opened the session. Measured 2026-11-14 with «Tu PS5 no se
 // apagó correctamente» on screen (after a power cut): every attempt ends like this until someone presses Aceptar.
 static atomic_bool saw_no_session;
+static uint64_t last_capture_frame_seq;
+static uint64_t idr_capture_frame_seq;
+static int last_capture_frame_kind;
 
 static double elapsed(void) {
   struct timespec t;
@@ -612,7 +615,12 @@ static int capture_raw(Image *img) {
     // picture is the current one.
     uint64_t s0 = decoder_seq(S.dec);
     for (int i = 0; i < 25 && decoder_seq(S.dec) == s0 && !S.quit && !interrupted; i++) sleep_ms(10);
-    if (decoder_latest(S.dec, img, NULL) == 0) return 0;
+    uint64_t seq = 0;
+    if (decoder_latest(S.dec, img, &seq) == 0) {
+      last_capture_frame_seq = seq;
+      last_capture_frame_kind = 1;  // decoded stream frame
+      return 0;
+    }
   }
   pthread_mutex_lock(&S.mutex);
   free(S.idr);
@@ -625,6 +633,10 @@ static int capture_raw(Image *img) {
   int rc = frame_decode(S.idr, S.idr_len, S.hevc, img, err, sizeof(err));
   pthread_mutex_unlock(&S.mutex);
   if (rc) fprintf(stderr, "rp: %s\n", err);
+  else {
+    last_capture_frame_seq = ++idr_capture_frame_seq;
+    last_capture_frame_kind = 2;  // independently requested IDR
+  }
   return rc;
 }
 
@@ -638,6 +650,8 @@ static int run_session(const Profile *p, const Conf *conf, const Action *acts, i
   chiaki_log_init(&log, CHIAKI_LOG_WARNING | CHIAKI_LOG_ERROR, log_cb, NULL);
 
   memset(&S, 0, sizeof(S));
+  last_capture_frame_seq = idr_capture_frame_seq = 0;
+  last_capture_frame_kind = 0;
   pthread_mutex_init(&S.mutex, NULL);
   pthread_cond_init(&S.cond, NULL);
   ChiakiConnectInfo ci;

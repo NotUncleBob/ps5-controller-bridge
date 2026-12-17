@@ -219,8 +219,10 @@ static void dump_later(const Image *im, const char *path) {
 // another size (lowered by the console mid-session, or forced with RP_TEST_RES) is scaled to it first. Scaling adds no
 // detail; it keeps the search from breaking. RP_NAV_SIM=WxH first shrinks each capture to that size, to test this
 // without changing the stream. With RP_NAV_DUMP=<folder> every picture the search looked at, as nav-NNN.png.
-static int nav_capture(Image *im) {
-  if (capture(im)) return -1;
+static uint64_t nav_capture_frame_seq;
+static int nav_capture_frame_kind;
+
+static int nav_capture_finish(Image *im) {
   const char *sim = getenv("RP_NAV_SIM");
   int sw = 0, sh = 0;
   if (sim && sscanf(sim, "%dx%d", &sw, &sh) == 2 && sw >= 160 && sh >= 90) frame_resize(im, sw, sh);
@@ -240,6 +242,37 @@ static int nav_capture(Image *im) {
     snprintf(path, sizeof(path), "%s/nav-%03d.png", dir, ++n);
     dump_later(im, path);
     say("captura nav-%03d.png", n);
+  }
+  return 0;
+}
+
+static int nav_capture(Image *im) {
+  if (capture(im)) return -1;
+  nav_capture_frame_seq = last_capture_frame_seq;
+  nav_capture_frame_kind = last_capture_frame_kind;
+  return nav_capture_finish(im);
+}
+
+// Unlike capture(), this waits only for a new decoded stream frame and respects the caller's deadline. It never falls
+// back to capture_raw's five-second IDR wait, so name confirmation cannot outlive its shared OCR budget.
+static int nav_capture_fresh(Image *im, double deadline) {
+  if (!S.dec || !im) return -1;
+  uint64_t previous = decoder_seq(S.dec), seq = previous;
+  while (seq == previous && elapsed() < deadline && !S.quit && !interrupted) {
+    sleep_ms(10);
+    seq = decoder_seq(S.dec);
+  }
+  if (seq == previous || elapsed() >= deadline) return -1;
+  if (decoder_latest(S.dec, im, &seq)) return -1;
+  if (seq <= previous) {
+    frame_free(im);
+    return -1;
+  }
+  nav_capture_frame_seq = seq;
+  nav_capture_frame_kind = 1;
+  if (nav_capture_finish(im) || elapsed() >= deadline) {
+    frame_free(im);
+    return -1;
   }
   return 0;
 }
@@ -302,7 +335,8 @@ static bool find_focus(const Image *im, int *col, int *top) {
 // pictures; in the library, the titles next to it must have other names. "Looks like it" (MATCH_MIN) only decides where
 // to look. Before this, «YouTube» matched «YouTube Maxd» in the library (its name, and its art says YOUTUBE), and a
 // 67 % reading was one bad letter away from a wrong title. The places that show only the name:
-//   - home screen: the big name of the selected title (x 160-1300, y 680-800): no PS5 badge, no art;
+//   - home row YouTube: the separate label (x 350-650, y 240-330), away from its animated cover;
+//   - other home-row titles: the existing big name (x 160-1300, y 680-800);
 //   - library: the line under the selected cover (top+246..top+292), below the PS5 badge. A cover with art at that
 //     height (YouTube Maxd: "Y O U T U B E") reads with it, so it is not equal: an error, never a wrong success;
 //   - a title's page: x 160-1300, y 520-620.
@@ -369,14 +403,19 @@ static int judge(const char *text, const char *want) {
 // word: on YouTube Maxd at 540p one box read just «YouTube» while the others read «YouTube Ma...» (2026-11-11), so a
 // longer reading in any box means the name is not that. A shorter or garbled one (a dropped letter) does not veto.
 // `seen` gets the exact text, or else the longest one read.
-static bool read_exact(const Image *im, const Box *b, int n, const char *title, char *seen, size_t size) {
+static bool read_exact_ex(const Image *im, const Box *b, int n, const char *title, char *seen, size_t size,
+                          bool *notice_found) {
   char want[160];
   norm_title(title, want, sizeof(want));
+  if (notice_found) *notice_found = false;
   size_t longest = 0;
   bool exact = false, longer = false;
   seen[0] = 0;
   for (int i = 0; i < n; i++) {
     char *t = ocr_ref(im, b[i].x1, b[i].y1, b[i].x2, b[i].y2);
+    char normalized[256];
+    norm_title(t ? t : "", normalized, sizeof(normalized));
+    if (notice_found && (strstr(normalized, "joined") || strstr(normalized, "party"))) *notice_found = true;
     int j = judge(t, want);
     say("caja %d: «%s» → %s", i + 1, t ? t : "", j == 2 ? "el nombre" : j == 1 ? "más que el nombre" : "otra cosa");
     size_t len = t ? strlen(t) : 0;
@@ -387,6 +426,10 @@ static bool read_exact(const Image *im, const Box *b, int n, const char *title, 
   }
   if (exact && longer) say("«%s» leído exacto en una caja y más largo en otra: no es seguro", title);
   return exact && !longer;
+}
+
+static bool read_exact(const Image *im, const Box *b, int n, const char *title, char *seen, size_t size) {
+  return read_exact_ex(im, b, n, title, seen, size, NULL);
 }
 
 // A name as read, without the noise at its ends: words with no letters or digits anywhere, and at either end a word
@@ -433,14 +476,7 @@ static void clean_name(const char *raw, char *out, size_t size) {
   }
 }
 
-// The big name on the home screen. The boxes stay close to the text: wider ones took in the wallpaper, which
-// Tesseract (the add-on) read as stray capitals («A YouTube A», «| A YouTube B») that made «YouTube» not sure on the
-// Raspberry Pi (2026-11-11); these read clean on every capture tried. The widest one sees a long name whole, so a
-// name cut short by the others still gets vetoed.
-static bool home_name_is(const Image *im, const char *title, char *seen, size_t size) {
-  static const Box B[] = {{166, 690, 1000, 790}, {160, 685, 1100, 795}, {170, 692, 900, 788}};
-  return read_exact(im, B, 3, title, seen, size);
-}
+#include "home_name_stability.inc"
 
 static bool lib_name_is(const Image *im, int col, int top, const char *title, char *seen, size_t size) {
   int x = 172 + col * 320;
@@ -519,16 +555,31 @@ static int go_home_then(uint32_t early_tab) {
 
 // The name asked for, exact, on separate pictures: two exact readings out of up to four pictures 200 ms apart (`first`
 // counts the one already made). where: 1 home row, 2 library (the selection must stay in column `col`).
-static bool confirm_name(const char *title, int where, int col, bool first) {
+static bool confirm_name_context(const char *title, int where, int col, bool first, int category,
+                                 uint64_t baseline, bool moved, double deadline) {
+  bool stable_home_name = where == 1 && home_name_uses_stability(category, title);
+  if (stable_home_name && deadline <= 0) deadline = home_name_deadline(category, title);
   int good = first ? 1 : 0;
   for (int i = 0; i < 4 && good < 2 && !S.quit && !interrupted; i++) {
+    if (stable_home_name && elapsed() >= deadline) {
+      home_name_unavailable = true;
+      return false;
+    }
     sleep_ms(200);
     Image im;
-    if (nav_capture(&im)) return false;
+    if ((stable_home_name ? nav_capture_fresh(&im, deadline) : nav_capture(&im))) {
+      if (stable_home_name) home_name_unavailable = true;
+      return false;
+    }
     char seen[256] = "";
     bool ok;
     if (where == 1) {
-      ok = home_name_is(&im, title, seen, sizeof(seen));
+      ok = home_name_is(&im, title, category, baseline, moved, deadline, seen, sizeof(seen));
+      if ((stable_home_name && elapsed() >= deadline) || home_name_unavailable) {
+        home_name_unavailable = true;
+        frame_free(&im);
+        return false;
+      }
     } else {
       int c = -1, top = 0;
       ok = find_focus(&im, &c, &top) && c == col && lib_name_is(&im, c, top, title, seen, sizeof(seen));
@@ -540,28 +591,37 @@ static bool confirm_name(const char *title, int where, int col, bool first) {
   return good >= 2;
 }
 
+static bool confirm_name(const char *title, int where, int col, bool first) {
+  return confirm_name_context(title, where, col, first, RP_CAT_GAME, 0, false, 0);
+}
+
 // Returns RP_SEARCH_CONFIRMED when the title is selected, RP_SEARCH_ABSENT when no candidate was seen,
 // RP_SEARCH_UNCONFIRMED when a possible title was seen but its name could not be confirmed, or RP_SEARCH_ERROR.
 // Not checked on the row: another installed title with the very same name elsewhere (the library check below does).
 static int find_on_row(const Action *a) {
   bool unconfirmed = false;
+  bool stable_home_name = home_name_uses_stability(a->category, a->title);
   // First a look at what the console left selected: often the title asked for (the last one opened goes first and
-  // stays selected). The big name tells which title it is, not where it sits on the row, so anything else still
+  // stays selected). Its name tells which title it is, not where it sits on the row, so anything else still
   // needs the walk to the start below. (The tile left of the first title is not the same picture on each tab, so it
   // does not tell either: measured on 2026-11-11.)
   {
     Image im;
-    if (nav_capture(&im)) return -1;
+    double name_deadline = stable_home_name ? home_name_deadline(a->category, a->title) : 0;
+    if ((stable_home_name ? nav_capture_fresh(&im, name_deadline) : nav_capture(&im))) return -1;
     char seen[256];
-    bool exact = home_name_is(&im, a->title, seen, sizeof(seen));
+    bool exact = home_name_is(&im, a->title, a->category, 0, false, name_deadline, seen, sizeof(seen));
+    bool unavailable = home_name_unavailable;
     frame_free(&im);
     ESTOY("en la fila, sobre «%s»%s", seen, exact ? " (es el buscado, exacto)" : "");
+    if (unavailable) return -1;
     if (exact) {
       PLAN("ya está seleccionado: confirmarlo en otra captura, sin mover nada");
-      if (confirm_name(a->title, 1, 0, true)) {
+      if (confirm_name_context(a->title, 1, 0, true, a->category, 0, false, name_deadline)) {
         ESTOY("sobre «%s» en la fila (confirmado en dos capturas)", a->title);
         return RP_SEARCH_CONFIRMED;
       }
+      if (home_name_unavailable) return -1;
       unconfirmed = true;
       PLAN("no se confirmó: ir al principio de la fila como siempre");
     }
@@ -572,13 +632,25 @@ static int find_on_row(const Action *a) {
        "desde cualquier título) y 1×→ al primer título", ROW_MOVES);
   tap(RP_DPAD_LEFT, ROW_MOVES);
   sleep_ms(400);
+  uint64_t baseline = 0;
+  if (stable_home_name) {
+    Image before_move;
+    double baseline_deadline = home_name_deadline(a->category, a->title);
+    if (nav_capture_fresh(&before_move, baseline_deadline)) return -1;
+    baseline = home_name_roi_hash(&before_move);
+    frame_free(&before_move);
+  }
   tap(RP_DPAD_RIGHT, 1);
   sleep_ms(600);
   Image im;
-  if (nav_capture(&im)) return -1;
+  double name_deadline = stable_home_name ? home_name_deadline(a->category, a->title) : 0;
+  if ((stable_home_name ? nav_capture_fresh(&im, name_deadline) : nav_capture(&im))) return -1;
   char seen[256];
-  bool exact = home_name_is(&im, a->title, seen, sizeof(seen));
+  bool exact = home_name_is(&im, a->title, a->category, baseline, stable_home_name, name_deadline, seen, sizeof(seen));
+  bool unavailable = home_name_unavailable;
   ESTOY("en el primer título de la fila: «%s»%s", seen, exact ? " (es el buscado, exacto)" : "");
+  if (unavailable) { frame_free(&im); return -1; }
+  uint64_t first_label = stable_home_name ? home_name_roi_hash(&im) : 0;
   if (!exact) PLAN("leer el arte de los otros mosaicos de la fila en esta misma captura");
   int found = exact ? 0 : -1;
   double best = 0;
@@ -605,7 +677,11 @@ static int find_on_row(const Action *a) {
   } else {
     PLAN("confirmar el nombre exacto en otra captura");
   }
-  if (!confirm_name(a->title, 1, 0, found == 0)) {
+  uint64_t confirm_baseline = found > 0 ? first_label : baseline;
+  if (!confirm_name_context(a->title, 1, 0, found == 0, a->category, confirm_baseline,
+                            stable_home_name,
+                            found == 0 ? name_deadline : (stable_home_name ? home_name_deadline(a->category, a->title) : 0))) {
+    if (home_name_unavailable) return -1;
     PLAN("no pude confirmar el nombre exacto: buscarlo en la biblioteca");
     return RP_SEARCH_UNCONFIRMED;
   }

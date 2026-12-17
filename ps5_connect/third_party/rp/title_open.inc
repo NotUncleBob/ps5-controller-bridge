@@ -112,9 +112,10 @@ static int goto_title(const Action *a) {
   } else if (where == 1) {
     // On the row ✕ starts the title: one more fresh picture right before it, with the exact name.
     Image im;
-    if (nav_capture(&im)) return -1;
+    double deadline = home_name_deadline(a->category, a->title);
+    if (home_name_capture(&im, a->category, a->title, deadline)) return -1;
     char seen[256];
-    bool ok = home_name_is(&im, a->title, seen, sizeof(seen));
+    bool ok = home_name_is(&im, a->title, a->category, 0, false, deadline, seen, sizeof(seen));
     frame_free(&im);
     if (!ok) {
       fprintf(stderr, "rp: justo antes de abrir, la selección dice «%s» y no «%s»; no lo inicio\n", seen, a->title);

@@ -14,10 +14,11 @@ git -C "$work/chiaki" fetch -q --depth 1 origin "$CHIAKI_COMMIT"
 git -C "$work/chiaki" checkout -q FETCH_HEAD
 git -C "$work/chiaki" submodule update -q --init --depth 1 third-party/nanopb third-party/jerasure third-party/gf-complete
 cmake -S "$here" -B "$work/build" -DCHIAKI_NG="$work/chiaki" -DCMAKE_BUILD_TYPE=Release -Dnanopb_BUILD_GENERATOR=OFF
-make -C "$work/build" -j"$(nproc)" rp rp_unit rp_title_unit rp_row_unit rp_home_tab_unit
+make -C "$work/build" -j"$(nproc)" rp rp_unit rp_title_unit rp_row_unit rp_home_tab_unit rp_home_name_unit
 "$work/build/rp_unit"
 "$work/build/rp_title_unit"
 "$work/build/rp_row_unit"
 "$work/build/rp_home_tab_unit"
+"$work/build/rp_home_name_unit"
 install -m 755 "$work/build/rp" "$dest/rp"
 echo "rp installed in $dest"

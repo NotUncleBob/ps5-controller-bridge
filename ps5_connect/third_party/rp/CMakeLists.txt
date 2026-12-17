@@ -148,3 +148,10 @@ target_compile_options(rp_home_tab_unit PRIVATE -Wall -Wextra -Wno-unused-parame
 if(WIN32)
   target_link_libraries(rp_home_tab_unit -static)
 endif()
+
+add_executable(rp_home_name_unit tests/home_name_stability.c)
+target_include_directories(rp_home_name_unit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(rp_home_name_unit PRIVATE -Wall -Wextra -Wno-unused-parameter)
+if(WIN32)
+  target_link_libraries(rp_home_name_unit -static)
+endif()

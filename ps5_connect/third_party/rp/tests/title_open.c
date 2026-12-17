@@ -84,7 +84,15 @@ static int find_in_library(const Action *a) {
   int specific = active_category == RP_CAT_MEDIA ? media_search_result : game_search_result;
   return specific == -2 ? search_result : specific;
 }
-static bool home_name_is(const Image *im, const char *name, char *seen, size_t n) { return true; }
+static double home_name_deadline(int category, const char *name) { (void)category; (void)name; return 0; }
+static int home_name_capture(Image *im, int category, const char *name, double deadline) {
+  (void)category; (void)name; (void)deadline; return nav_capture(im);
+}
+static bool home_name_is(Image *im, const char *name, int category, uint64_t baseline, bool moved, double deadline,
+                         char *seen, size_t n) {
+  (void)im; (void)name; (void)category; (void)baseline; (void)moved; (void)deadline; (void)seen; (void)n;
+  return true;
+}
 static void frame_free(Image *im) {}
 static bool find_focus(const Image *im, int *c, int *t) { return false; }
 static void tap(int button, int count) {
