@@ -1,4 +1,4 @@
-"""Short-lived PS5Upload pairing sessions for the setup assistant."""
+"""Short-lived console service pairing sessions for the setup assistant."""
 
 import asyncio
 from secrets import token_bytes
@@ -44,7 +44,7 @@ class PairingManager:
         async with self.lock:
             session = self.pending.pop(entry_id, None)
             if session is None:
-                raise PairingError("Start PS5Upload pairing again")
+                raise PairingError("Restart the console pairing session")
             try:
                 await session.pair(code)
                 await session.rpc(1)
@@ -55,6 +55,6 @@ class PairingManager:
     @staticmethod
     def _verified(session) -> dict:
         if not session.paired or not session.peer:
-            raise PairingError("PS5Upload pairing could not be verified")
+            raise PairingError("The console pairing could not be verified")
         return {"paired": True, "identity": session.identity.hex(),
                 "peer": session.peer.hex()}

@@ -150,7 +150,6 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .release-link:focus-visible{outline:3px solid #81caff;outline-offset:3px}
 #release{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:16px;padding:15px 18px;background:#112e45;border:1px solid #265879;border-radius:16px}
 #release small{display:block;margin-top:3px}
-#releases-footer{display:flex;justify-content:flex-end;margin-top:14px}
 #status{font-size:13px;color:#75e7c6;background:none;border:0;padding:4px 0;border-radius:0}
 #status:not(:disabled){text-decoration:underline;text-underline-offset:3px}
 #status:disabled{opacity:1;cursor:default}#status.off{color:#ffc898}
@@ -270,9 +269,8 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <p id="setup-pending" class="section muted" role="status">Comprobando configuración…</p>
 <div id="main-tabs" role="tablist" aria-label="Secciones de PS5 Connect" hidden><button id="tab-panel" type="button" role="tab" aria-controls="panel-view" aria-selected="false" tabindex="-1" hidden>Panel</button><button id="tab-setup" type="button" role="tab" aria-controls="setup-view" aria-selected="false" tabindex="-1">Configuración</button></div>
 <div id="panel-view" role="tabpanel" aria-labelledby="tab-panel" hidden>
-<div id="release" role="status" hidden><div><strong id="release-title"></strong><small id="release-detail"></small></div><a class="release-link" href="https://github.com/phantomptr/ps5upload/releases" target="_blank" rel="noopener noreferrer">Ver versión</a></div>
+<div id="release" role="status" hidden><div><strong id="release-title"></strong><small id="release-detail"></small></div><button id="update-console-elf" type="button" class="primary">Actualizar</button></div>
 <div id="power" class="actions"></div>
-<div id="releases-footer"><a class="release-link" href="https://github.com/phantomptr/ps5upload/releases" target="_blank" rel="noopener noreferrer">Ver versiones de PS5Upload</a></div>
 <div id="notice" role="status"></div>
 <section id="accounts" class="section" hidden><div class="row"><h2>Usuarios</h2><button id="refresh-users" type="button">Actualizar</button></div><div id="users"></div>
 <div id="pin"><div class="row"><h3>Remote Play</h3><button id="generate-pin" type="button">Generar PIN</button></div><div id="pin-status" role="status" class="muted">Sin PIN activo.</div></div></section>
@@ -300,7 +298,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   <input type="search" id="title-search" autocomplete="off" placeholder="Buscar por nombre o ID" aria-label="Buscar por nombre o ID"></header>
   <div id="title-options"></div><p id="title-empty" role="status" hidden>Sin coincidencias</p>
 </dialog>
-<small id="setup-title-help">Selecciona la aplicación que usarás para liberar la consola. El catálogo se lee desde PS5Upload.</small><div class="actions"><button id="save-title" type="button" class="primary" disabled>Continuar con esta aplicación</button></div><small id="save-title-status" role="status"></small></div>
+<small id="setup-title-help">Selecciona la aplicación que usarás para liberar la consola. El catálogo se lee desde la consola.</small><div class="actions"><button id="save-title" type="button" class="primary" disabled>Continuar con esta aplicación</button></div><small id="save-title-status" role="status"></small></div>
 <div id="library-card" class="setup-card"><h3>Biblioteca</h3><p>Se revisará cada título mediante Uso a distancia. Este proceso puede tardar varios minutos.</p><p id="library-scan-progress" role="status">Preparando el escaneo…</p><div class="actions"><button id="retry-library-scan" type="button">Reintentar escaneo</button></div></div>
 <div id="controller-card" class="setup-card"><h3 id="controller-heading">Mando Bluetooth</h3><div id="usb-completed" hidden><p>DualShock 4 guardado. Ya puedes desconectar el cable USB.</p><div class="actions"><button id="use-usb" type="button" class="primary">Continuar a verificar Bluetooth</button></div></div><div id="controller-usb" hidden><p id="usb-instructions"></p><p id="usb-status" role="status"></p><div class="actions"><button id="retry-usb" type="button">Reintentar lectura USB</button><button id="authorize-usb-loader" type="button" hidden>Autorizar uso temporal de Payload Manager</button></div></div><dialog id="usb-loader-consent" aria-labelledby="usb-loader-consent-title"><h2 id="usb-loader-consent-title">Autorizar Payload Manager</h2><p>PS5 Connect puede cargar elfldr v0.28 desde Payload Manager para leer el registro Bluetooth. Al terminar, eliminará el archivo temporal y comprobará que ya no esté allí. No se escribe en la PS5 su registro ni la clave del mando.</p><div class="actions"><button id="cancel-usb-loader-consent" type="button">Cancelar</button><button id="confirm-usb-loader-consent" type="button" class="primary">Autorizar y continuar</button></div></dialog><div id="controller-saved"><p>Elige la identidad guardada del mando. Apaga el mando físico y verifica Bluetooth para completar el alta.</p><label for="setup-controller">Identidad del mando</label><select id="setup-controller"><option value="">Elige una identidad</option></select><small id="controller-empty-status" role="status" hidden></small><div class="actions"><button id="open-verify-controller" type="button" class="primary" disabled>Verificar mando Bluetooth</button></div><small id="setup-controller-status" role="status"></small></div><div id="lab-import" hidden><label for="lab-controller">Identidad anterior en Home Assistant</label><select id="lab-controller"><option value="">Elige una identidad para importar</option></select><small>Se copiará y verificará. El original permanecerá en su ubicación.</small><div class="actions"><button id="import-lab-controller" type="button" disabled>Importar identidad anterior</button></div><small id="lab-import-status" role="status"></small></div></div>
 <div id="switch-card" class="setup-card">
@@ -324,14 +322,15 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
 <header><h2 id="maintenance-title">Más opciones</h2><button type="button" id="close-maintenance">Cerrar</button></header>
 <section class="section" id="diagnostics" aria-labelledby="setup-diagnostics-title" hidden><h3 id="setup-diagnostics-title">Diagnóstico</h3>
 <p id="setup-validation" aria-live="polite"></p>
-<dl class="setup-diagnostics"><div><dt>Consola (DDP)</dt><dd id="diag-console">Pendiente</dd></div><div><dt>Conexión AVA1</dt><dd id="diag-connection">Pendiente</dd></div><div><dt>Versión de PS5Upload</dt><dd id="diag-version">Pendiente</dd></div><div><dt>App local</dt><dd id="diag-host">Pendiente</dd></div><div><dt>Perfiles</dt><dd id="diag-profiles">Pendiente</dd></div><div><dt>Uso a distancia</dt><dd id="diag-remote-play">Pendiente</dd></div><div><dt>Aplicaciones</dt><dd id="diag-catalog">Pendiente</dd></div><div><dt>Enchufes</dt><dd id="diag-switches">Pendiente</dd></div><div><dt>Mando Bluetooth</dt><dd id="diag-bluetooth">Pendiente</dd></div><div><dt>Encendido</dt><dd id="diag-power">Pendiente</dd></div><div><dt>Elecciones</dt><dd id="diag-selection">Pendiente</dd></div></dl></section>
+<dl class="setup-diagnostics"><div><dt>Consola (DDP)</dt><dd id="diag-console">Pendiente</dd></div><div><dt>Conexión AVA1</dt><dd id="diag-connection">Pendiente</dd></div><div><dt>Versión del servicio de consola</dt><dd id="diag-version">Pendiente</dd></div><div><dt>App local</dt><dd id="diag-host">Pendiente</dd></div><div><dt>Perfiles</dt><dd id="diag-profiles">Pendiente</dd></div><div><dt>Uso a distancia</dt><dd id="diag-remote-play">Pendiente</dd></div><div><dt>Aplicaciones</dt><dd id="diag-catalog">Pendiente</dd></div><div><dt>Enchufes</dt><dd id="diag-switches">Pendiente</dd></div><div><dt>Mando Bluetooth</dt><dd id="diag-bluetooth">Pendiente</dd></div><div><dt>Encendido</dt><dd id="diag-power">Pendiente</dd></div><div><dt>Elecciones</dt><dd id="diag-selection">Pendiente</dd></div></dl></section>
 <section class="setup-card setup-maintenance" aria-labelledby="controller-profile-title"><h3 id="controller-profile-title">Identidades de mandos guardadas</h3><p>Identidades locales disponibles para el control Bluetooth.</p><label for="controller-profile">Identidad</label><select id="controller-profile"><option value="">Sin identidades guardadas</option></select><div class="actions"><button id="open-remove-controller" type="button" class="danger" disabled>Quitar identidad elegida</button></div><p id="controller-profile-status" role="status"></p></section>
-<section class="setup-card setup-maintenance" aria-labelledby="setup-maintenance-title"><h3 id="setup-maintenance-title">Reiniciar configuración de PS5 Connect</h3><p>Se guardarán y verificarán copias privadas antes de quitar el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones del asistente. La dirección de la consola se conserva.</p><div class="actions"><button id="open-reset-setup" type="button" class="danger">Reiniciar configuración</button></div><p id="reset-setup-result" role="status"></p><label for="restore-backup-id">Restaurar un respaldo</label><input id="restore-backup-id" type="text" autocomplete="off" spellcheck="false" placeholder="ps5_connect.setup_backup…"><div class="actions"><button id="open-restore-setup" type="button">Revisar restauración</button></div><p id="restore-setup-result" role="status"></p></section>
+<section class="setup-card setup-maintenance" aria-labelledby="setup-maintenance-title"><h3 id="setup-maintenance-title">Reiniciar configuración de PS5 Connect</h3><p>Se guardarán y verificarán copias privadas antes de quitar el conexión con la consola, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones del asistente. La dirección de la consola se conserva.</p><div class="actions"><button id="open-reset-setup" type="button" class="danger">Reiniciar configuración</button></div><p id="reset-setup-result" role="status"></p><label for="restore-backup-id">Restaurar un respaldo</label><input id="restore-backup-id" type="text" autocomplete="off" spellcheck="false" placeholder="ps5_connect.setup_backup…"><div class="actions"><button id="open-restore-setup" type="button">Revisar restauración</button></div><p id="restore-setup-result" role="status"></p></section>
 <p class="muted">Para probar el encendido desde apagado, configura y verifica una identidad Bluetooth con el mando físico apagado.</p>
 </dialog>
-</section></main><dialog aria-label="PS5 Connect"></dialog><dialog id="pad-dialog" aria-label="Mando PS5 Connect"></dialog><dialog id="remove-controller-dialog" aria-labelledby="remove-controller-title"><h2 id="remove-controller-title">Quitar identidad del mando</h2><p id="remove-controller-description"></p><p>La identidad se moverá íntegra a un archivo privado comprobado. Dejará de estar disponible para controlar la consola.</p><p id="remove-controller-status" role="status"></p><div class="actions"><button id="cancel-remove-controller" type="button">Cancelar</button><button id="confirm-remove-controller" type="button" class="primary">Archivar y quitar</button></div></dialog><dialog id="remove-rp-dialog" aria-labelledby="remove-rp-title"><h2 id="remove-rp-title">Quitar Uso a distancia</h2><p id="remove-rp-description"></p><p>Se guardará y comprobará una copia privada de las credenciales antes de quitar este perfil. Podrás emparejarlo de nuevo con otro PIN.</p><p id="remove-rp-status" role="status"></p><div class="actions"><button id="cancel-remove-rp" type="button">Cancelar</button><button id="confirm-remove-rp" type="button" class="primary">Respaldar y quitar</button></div></dialog><dialog id="reset-setup-dialog" aria-labelledby="reset-setup-title"><h2 id="reset-setup-title">Reiniciar configuración</h2><p>Se respaldarán y quitarán el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones del asistente. Tendrás que configurarlos de nuevo. La dirección de la consola seguirá guardada.</p><p id="reset-setup-status" role="status"></p><div class="actions"><button id="cancel-reset-setup" type="button">Cancelar</button><button id="confirm-reset-setup" type="button" class="primary">Respaldar y reiniciar</button></div></dialog><dialog id="restore-setup-dialog" aria-labelledby="restore-setup-title"><h2 id="restore-setup-title">Restaurar configuración</h2><p id="restore-setup-description"></p><p>Se restaurarán el emparejamiento con PS5Upload, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones guardadas en ese respaldo. Se respaldarán primero la configuración y los emparejamientos locales actuales.</p><p id="restore-setup-status" role="status"></p><div class="actions"><button id="cancel-restore-setup" type="button">Cancelar</button><button id="confirm-restore-setup" type="button" class="primary">Restaurar respaldo</button></div></dialog><dialog id="jailbreak-ready-dialog" aria-label="Preparar PS5Upload"><h2>Consola liberada</h2><p>Para continuar, la PS5 debe estar encendida y liberada, con el cargador ELF activo. Al confirmar, PS5 Connect iniciará PS5Upload desde su release oficial solo si todavía no responde.</p><p id="jailbreak-ready-status" role="status"></p><div id="ava-pairing" hidden><p>PS5Upload necesita emparejarse con Home Assistant. Abre su ventana de emparejamiento en la consola e introduce aquí el código de seis dígitos.</p><label for="ava-pairing-code">Código de PS5Upload</label><input id="ava-pairing-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off"><div class="actions"><button id="finish-ava-pairing" type="button" class="primary">Emparejar PS5Upload</button></div></div><div class="actions"><button id="close-jailbreak-ready" type="button">Cerrar</button><button id="confirm-jailbreak-ready" type="button" class="primary">Ya tengo mi consola liberada</button></div></dialog>`;
+</section></main><dialog aria-label="PS5 Connect"></dialog><dialog id="pad-dialog" aria-label="Mando PS5 Connect"></dialog><dialog id="remove-controller-dialog" aria-labelledby="remove-controller-title"><h2 id="remove-controller-title">Quitar identidad del mando</h2><p id="remove-controller-description"></p><p>La identidad se moverá íntegra a un archivo privado comprobado. Dejará de estar disponible para controlar la consola.</p><p id="remove-controller-status" role="status"></p><div class="actions"><button id="cancel-remove-controller" type="button">Cancelar</button><button id="confirm-remove-controller" type="button" class="primary">Archivar y quitar</button></div></dialog><dialog id="remove-rp-dialog" aria-labelledby="remove-rp-title"><h2 id="remove-rp-title">Quitar Uso a distancia</h2><p id="remove-rp-description"></p><p>Se guardará y comprobará una copia privada de las credenciales antes de quitar este perfil. Podrás emparejarlo de nuevo con otro PIN.</p><p id="remove-rp-status" role="status"></p><div class="actions"><button id="cancel-remove-rp" type="button">Cancelar</button><button id="confirm-remove-rp" type="button" class="primary">Respaldar y quitar</button></div></dialog><dialog id="reset-setup-dialog" aria-labelledby="reset-setup-title"><h2 id="reset-setup-title">Reiniciar configuración</h2><p>Se respaldarán y quitarán el conexión con la consola, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones del asistente. Tendrás que configurarlos de nuevo. La dirección de la consola seguirá guardada.</p><p id="reset-setup-status" role="status"></p><div class="actions"><button id="cancel-reset-setup" type="button">Cancelar</button><button id="confirm-reset-setup" type="button" class="primary">Respaldar y reiniciar</button></div></dialog><dialog id="restore-setup-dialog" aria-labelledby="restore-setup-title"><h2 id="restore-setup-title">Restaurar configuración</h2><p id="restore-setup-description"></p><p>Se restaurarán el conexión con la consola, los perfiles locales de Uso a distancia, las identidades de mandos y las elecciones guardadas en ese respaldo. Se respaldarán primero la configuración y los emparejamientos locales actuales.</p><p id="restore-setup-status" role="status"></p><div class="actions"><button id="cancel-restore-setup" type="button">Cancelar</button><button id="confirm-restore-setup" type="button" class="primary">Restaurar respaldo</button></div></dialog><dialog id="jailbreak-ready-dialog" aria-label="Preparar consola"><h2>Consola liberada</h2><p>Para continuar, la PS5 debe estar encendida y liberada, con el cargador ELF activo. Al confirmar, PS5 Connect iniciará el servicio de consola solo si todavía no responde.</p><p id="jailbreak-ready-status" role="status"></p><div id="ava-pairing" hidden><p>El servicio de comunicación de la consola debe emparejarse con Home Assistant. Abre su ventana de emparejamiento en la consola e introduce aquí el código de seis dígitos.</p><label for="ava-pairing-code">Código de emparejamiento</label><input id="ava-pairing-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off"><div class="actions"><button id="finish-ava-pairing" type="button" class="primary">Emparejar consola</button></div></div><div class="actions"><button id="close-jailbreak-ready" type="button">Cerrar</button><button id="confirm-jailbreak-ready" type="button" class="primary">Ya tengo mi consola liberada</button></div></dialog>`;
     this.q = s => root.querySelector(s);
     this.q("input").oninput = () => this.grid();
+    this.q("#update-console-elf").onclick = () => void this.updateConsoleElf();
     this.q("#refresh-users").onclick = () => this.loadUsers(true);
     this.q("#generate-pin").onclick = () => this.generatePin();
     this.q("#show-code").onclick = () => this.showPad("code");
@@ -658,22 +657,22 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     const button=this.q("#confirm-jailbreak-ready"),status=this.q("#jailbreak-ready-status");
     if(button.disabled)return;
     button.disabled=true;button.classList.add("loading");
-    status.textContent="Comprobando PS5Upload…";
+    status.textContent="Comprobando la conexión con la consola…";
     try{
       const answer=await this.ha.callService("ps5_connect","check_direct",
         {entry_id:this.cfg.entry},undefined,true,true);
       const result=this.serviceResult(answer);
       if(result?.needs_pairing===true){
-        status.textContent="Comprobando el ayudante; si falta, enviando PS5Upload a la consola…";
+        status.textContent="Comprobando la conexión; si falta, iniciando el servicio de consola…";
         const started=await this.ha.callService("ps5_connect","start_ps5upload",
           {entry_id:this.cfg.entry,confirmed:true},undefined,true,true);
         if(this.serviceResult(started)?.listening!==true)
-          throw new Error("PS5Upload no empezó a responder");
+          throw new Error("El servicio de consola no empezó a responder");
       }
       if(result?.reachable!==true&&!result?.needs_pairing)
-        throw new Error("PS5Upload no responde por AVA1. Comprueba que la consola esté encendida y vuelve a intentarlo.");
+        throw new Error("El servicio de consola no responde por AVA1. Comprueba que la consola esté encendida y vuelve a intentarlo.");
       if(result?.needs_pairing){
-        status.textContent="Iniciando el emparejamiento con PS5Upload…";
+        status.textContent="Iniciando el conexión con la consola…";
         const begin=await this.ha.callService("ps5_connect","begin_ava_pairing",
           {entry_id:this.cfg.entry},undefined,true,true);
         const pairing=this.serviceResult(begin);
@@ -694,7 +693,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       await this.markAvaReady();
     }catch(error){
       status.textContent=this.serviceError(error,
-        "No se pudo verificar PS5Upload. Comprueba la conexión y vuelve a intentarlo.");
+        "No se pudo verificar la conexión con la consola. Comprueba la conexión y vuelve a intentarlo.");
     }finally{button.disabled=false;button.classList.remove("loading");}
   }
   async finishAvaPairing(){
@@ -720,7 +719,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   async markAvaReady(){
     this.jailbreakReady=true;
     this.q("#jailbreak-ready-dialog").close();
-    this.q("#equipment-notice").textContent="Consola liberada y PS5Upload disponible. Selecciona el perfil.";
+    this.q("#equipment-notice").textContent="Consola liberada y conexión disponible. Selecciona el perfil.";
     await this.loadSetup(true);
     this.showSetupStep("profile");
   }
@@ -865,7 +864,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     }
     if(selectedUid!=null&&!(this.setupUsers||[]).some(user=>user.uid===selectedUid))
       userSelect.append(this.setupOption(selectedUid,
-        this.avaOnline===false?"Perfil guardado · espera conexión con PS5Upload":
+        this.avaOnline===false?"Perfil guardado · espera conexión con la consola":
           "Perfil guardado ya no disponible",true));
     userSelect.value=selectedUid==null?"":String(selectedUid);
     this.renderSelectedTitle();
@@ -908,7 +907,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         !validSwitch?"El enchufe guardado ya no está disponible.":
         !this.setupStored?.switch_configured?"Guarda la elección del enchufe para continuar.":
         savedNotice):
-      this.jailbreakReady===false?"Confirma que la consola está liberada y PS5Upload responde.":
+      this.jailbreakReady===false?"Confirma que la consola está liberada y el servicio de consola responde.":
       !this.setupLoaded?"Carga los datos para continuar.":!this.online?"La consola no responde.":
       !validUser||this.setupStored?.uid!==choice.uid?(user?"Pulsa Continuar con este perfil para verificarlo.":"Elige un perfil de la consola."):
       !this.remotePlayComplete()?"Registra Uso a distancia para continuar.":
@@ -1160,7 +1159,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       "Perfil emparejado. Puedes probar la sesión si quieres comprobar el código de acceso.":
       route===false?
       "Introduce un nombre local, el ID de cuenta en base64 y el PIN que muestra la consola. Todos los campos son visibles.":
-      route===true?"Elige y verifica un perfil; el ID de cuenta se obtiene de PS5Upload. Introduce el PIN de ocho dígitos.":
+      route===true?"Elige y verifica un perfil; el ID de cuenta se obtiene de la consola. Introduce el PIN de ocho dígitos.":
       "Guarda el equipamiento para configurar Uso a distancia.";
   }
   async verifyExistingRemotePlay(profile,status){
@@ -1276,7 +1275,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.validateRemotePlay();
     const button=this.q("#rp-generate-pin"),status=output||this.q("#rp-status");
     if(button.disabled){
-      status.textContent="No se puede solicitar el PIN. Comprueba PS5Upload y la app local, o usa el emparejamiento manual.";
+      status.textContent="No se puede solicitar el PIN. Comprueba la conexión con la consola y la app local, o usa el emparejamiento manual.";
       return false;
     }
     const generation=this.avaGeneration||0;
@@ -1288,26 +1287,26 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     try{
       const answer=await this.ha.callService("ps5_connect","generate_pin",
         {entry_id:this.cfg.entry,check_account:true},undefined,true,true);
-      if(!generationIsCurrent())throw new Error("PS5Upload disconnected during PIN generation");
+      if(!generationIsCurrent())throw new Error("Console service disconnected during PIN generation");
       let result=this.serviceResult(answer);
       for(let attempt=0;attempt<10&&!/^[0-9]{8}$/.test(result?.pin||"");attempt++){
         if(["failed","timeout"].includes(result?.state))
           throw new Error("La consola rechazó o expiró el PIN");
         status.textContent="Esperando el PIN de la consola…";
         await new Promise(resolve=>setTimeout(resolve,1500));
-        if(!generationIsCurrent())throw new Error("PS5Upload disconnected while waiting for PIN");
+        if(!generationIsCurrent())throw new Error("Console service disconnected while waiting for PIN");
         const poll=await this.ha.callService("ps5_connect","pin_status",
           {entry_id:this.cfg.entry,check_account:true},undefined,true,true);
-        if(!generationIsCurrent())throw new Error("PS5Upload disconnected while reading PIN");
+        if(!generationIsCurrent())throw new Error("Console service disconnected while reading PIN");
         result=this.serviceResult(poll);
         if(result?.available===false||result?.state==="unavailable")
-          throw new Error("PS5Upload is offline");
+          throw new Error("Console service is offline");
       }
       if(!/^[0-9]{8}$/.test(result?.pin||""))throw new Error("PIN no disponible");
-      if(!generationIsCurrent())throw new Error("PS5Upload disconnected before PIN could be used");
+      if(!generationIsCurrent())throw new Error("Console service disconnected before PIN could be used");
       if(result.account_matches===false){
         this.q("#rp-pin").value="";
-        status.textContent="PS5Upload indica otra cuenta para este PIN. Abre el perfil elegido en la PS5 y genera un PIN nuevo.";
+        status.textContent="La consola indica otra cuenta para este PIN. Abre el perfil elegido en la PS5 y genera un PIN nuevo.";
         return false;
       }
       this.q("#rp-pin").value=result.pin;
@@ -1332,7 +1331,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       this.generatedSetupPinGeneration!==(this.avaGeneration||0)){
       this.q("#rp-pin").value="";
       this.generatedSetupPinGeneration=undefined;
-      status.textContent="PS5Upload se desconectó. Genera un PIN nuevo antes de emparejar.";
+      status.textContent="La conexión con la consola se perdió. Genera un PIN nuevo antes de emparejar.";
       return false;
     }
     const manual=this.equipmentStored?.has_jailbreak===false;
@@ -1690,7 +1689,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     this.renderSetup();
     this.setupStep=this.suggestedSetupStep();this.renderSetupSteps();
     this.q("#setup-notice").textContent=
-      "Los perfiles y aplicaciones estarán disponibles cuando PS5Upload esté conectado.";
+      "Los perfiles y aplicaciones estarán disponibles cuando la consola esté conectada.";
   }
   async loadSetup(force=false,offlineRecovery=false){
     if(!this.ha?.user?.is_admin||this.setupLoading||(this.setupLoaded&&!force))return;
@@ -1794,7 +1793,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         this.setupStep="equipment";this.renderSetupSteps();
         this.q("#setup-notice").textContent=
           selection?.has_jailbreak===true?
-            "Empareja PS5Upload después de liberar la consola para cargar perfiles y aplicaciones.":"";
+            "Completa el emparejamiento de la consola después de liberar la consola para cargar perfiles y aplicaciones.":"";
         return;
       }
       this.setupStored={uid:Number.isInteger(selection?.uid)?selection.uid:null,
@@ -1841,7 +1840,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
           }else{
             this.setupStep="equipment";this.renderSetupSteps();
             this.q("#setup-notice").textContent=
-              "No se pudieron recuperar los ajustes guardados mientras PS5Upload está desconectado. Pulsa Actualizar datos para reintentarlo.";
+              "No se pudieron recuperar los ajustes guardados mientras la consola está desconectada. Pulsa Actualizar datos para reintentarlo.";
           }
         }else this.setupRefreshPending=true;
         return;
@@ -1932,7 +1931,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       !this.setupLoaded||this.catalogLoading||(this.catalogLoaded&&!force))return;
     if(this.avaOnline!==true){
       this.q("#save-title-status").textContent=
-        "Las aplicaciones estarán disponibles cuando PS5Upload esté conectado.";
+        "Las aplicaciones estarán disponibles cuando la consola esté conectada.";
       return;
     }
     const requestId=++this.catalogRequestId;
@@ -1950,7 +1949,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
         this.setupRefreshPending=true;
         this.setupTitles=[];this.catalogLoaded=false;this.setupCatalogComplete=false;
         this.q("#save-title-status").textContent=
-          "Las aplicaciones estarán disponibles cuando PS5Upload esté conectado.";
+          "Las aplicaciones estarán disponibles cuando la consola esté conectada.";
         this.renderSetup();this.renderSetupSteps();
         return;
       }
@@ -2135,7 +2134,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
           }else{
             this.setupStep="equipment";this.renderSetupSteps();
             this.q("#setup-notice").textContent=
-              "PS5Upload se desconectó. Se recuperarán los ajustes guardados sin leer perfiles mientras siga sin conexión.";
+              "La conexión con la consola se perdió. Se recuperarán los ajustes guardados sin leer perfiles mientras siga sin conexión.";
           }
         }else if(this.equipmentStored?.has_jailbreak===true){
           this.setupLoaded=false;
@@ -2192,7 +2191,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     }
     this.renderPower();
     const live=this.q(".live"); live.replaceChildren();
-    if(!this.ids.length)live.append(this.node("p",this.online?"No hay aplicaciones abiertas.":"PS5Upload no está conectado. Las acciones de juegos no están disponibles.","muted"));
+    if(!this.ids.length)live.append(this.node("p",this.online?"No hay aplicaciones abiertas.":"La consola no está conectada. Las acciones de juegos no están disponibles.","muted"));
     for(const id of this.ids){
       const a=this.node("article",""), info=this.node("div",""), controls=this.node("div","","actions");
       info.append(this.node("small",id),this.node("h3",this.games.get(id)||id));
@@ -2233,11 +2232,55 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
   renderRelease(attributes){
     const update=this.online&&attributes.update_available===true&&
       /^\d+\.\d+\.\d+$/.test(attributes.latest_version||"");
-    this.q("#release").hidden=!update;
-    this.q("#releases-footer").hidden=update;
-    if(update){
-      this.q("#release-title").textContent="Actualización disponible · PS5Upload "+attributes.latest_version;
-      this.q("#release-detail").textContent="Versión en la consola: "+(attributes.console_version||"desconocida");
+    const result=this.releaseUpdateResult;
+    const installed=(attributes.console_version||"").replace(/^[vV]/,"");
+    if(result?.success&&installed===result.version)this.releaseUpdateResult=null;
+    const outcome=this.releaseUpdateResult;
+    const button=this.q("#update-console-elf");
+    this.q("#release").hidden=!update&&!outcome;
+    button.hidden=!update||outcome?.success===true;
+    button.disabled=!this.ha?.user?.is_admin||this.releaseUpdateInProgress;
+    if(this.releaseUpdateInProgress)return;
+    if(outcome?.success){
+      this.q("#release-title").textContent="Consola actualizada · v"+outcome.version;
+      this.q("#release-detail").textContent="Versión instalada: v"+outcome.version;
+    }else if(outcome?.error){
+      this.q("#release-title").textContent="No se pudo actualizar";
+      this.q("#release-detail").textContent=outcome.error;
+      button.textContent="Reintentar";
+    }else if(update){
+      button.textContent="Actualizar";
+      this.q("#release-title").textContent="Actualización disponible · v"+attributes.latest_version;
+      this.q("#release-detail").textContent="Versión instalada: v"+(installed||"desconocida");
+    }
+  }
+  async updateConsoleElf(){
+    const button=this.q("#update-console-elf");
+    if(button.disabled||!this.ha?.user?.is_admin||this.releaseUpdateInProgress)return;
+    this.releaseUpdateInProgress=true;
+    button.disabled=true;button.classList.add("loading");button.textContent="Actualizando…";
+    this.q("#release").hidden=false;
+    this.q("#release-title").textContent="Actualizando consola…";
+    this.q("#release-detail").textContent="Enviando la actualización a la consola.";
+    try{
+      const answer=await this.ha.callService("ps5_connect","update_console_elf",
+        {entry_id:this.cfg.entry,confirmed:true},undefined,true,true);
+      const result=this.serviceResult(answer);
+      if(result?.updated!==true||!/^\d+\.\d+\.\d+$/.test(result.version||""))
+        throw new Error("La consola no confirmó la versión actualizada.");
+      this.releaseUpdateResult={success:true,version:result.version};
+      this.q("#release-title").textContent="Consola actualizada · v"+result.version;
+      this.q("#release-detail").textContent="Versión instalada: v"+result.version;
+      button.hidden=true;
+    }catch(error){
+      const detail=this.serviceError(error,"Comprueba la conexión y vuelve a intentarlo.");
+      this.releaseUpdateResult={error:detail};
+      this.q("#release-title").textContent="No se pudo actualizar";
+      this.q("#release-detail").textContent=detail;
+      button.hidden=false;button.textContent="Reintentar";
+    }finally{
+      this.releaseUpdateInProgress=false;button.disabled=!this.ha?.user?.is_admin;
+      button.classList.remove("loading");
     }
   }
   async loadPanelPowerStatus(force=false){
@@ -2304,9 +2347,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       const noJailbreak=s?.attributes.source==="remote_play"||
         this.equipmentStored?.has_jailbreak===false;
       this.q("#status").textContent=this.consoleState==="on"?
-        noJailbreak?"PS5 encendida":"PS5 encendida · PS5Upload sin conexión":
+        noJailbreak?"PS5 encendida":"PS5 encendida · sin conexión con la consola":
         this.consoleState==="rest"?"PS5 en reposo":
-        noJailbreak?"PS5 sin respuesta":"PS5Upload sin conexión";
+        noJailbreak?"PS5 sin respuesta":"sin conexión con la consola";
     }
     const hint=rest?"Encender desde reposo":this.consoleState==="on"?
       "La PS5 ya está encendida.":bluetooth?"Encendido Bluetooth disponible.":
@@ -2544,7 +2587,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       const result=this.serviceResult(answer);
       if(result?.available===false){
         this.profilesLoaded=false;
-        target.replaceChildren(this.node("p","Perfiles disponibles cuando PS5Upload esté conectado.","muted"));
+        target.replaceChildren(this.node("p","Perfiles disponibles cuando la consola esté conectada.","muted"));
         return;
       }
       if(!Array.isArray(result?.users))throw new Error("Respuesta de usuarios incompleta");
@@ -2606,7 +2649,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
       const answer=await this.ha.callService("ps5_connect","generate_pin",
         {entry_id:this.cfg.entry},undefined,true,true);
       if(generation!==(this.avaGeneration||0)||this.avaOnline!==true||!this.profileOnline)
-        throw new Error("PS5Upload disconnected during PIN generation");
+        throw new Error("Console service disconnected during PIN generation");
       this.setPin(this.serviceResult(answer));
       msg.textContent="PIN de Remote Play generado.";
     }catch{msg.textContent="No se pudo confirmar el PIN. Comprueba la consola antes de repetir.";}
@@ -2626,7 +2669,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
     }else if(state==="paired")target.append(this.node("span","Dispositivo emparejado."));
     else if(state==="failed")target.append(this.node("span",this.pin.err||"No se pudo generar el PIN."));
     else if(state==="timeout")target.append(this.node("span","El PIN expiró."));
-    else if(state==="unavailable")target.append(this.node("span","PS5Upload no está conectado."));
+    else if(state==="unavailable")target.append(this.node("span","La consola no está conectada."));
     else target.append(this.node("span","Sin PIN activo."));
   }
   tickPin(){
@@ -2735,7 +2778,7 @@ dialog .actions{justify-content:flex-end;margin-top:24px}.tag{color:#81d8ff;text
           throw new Error("Encendido Bluetooth sin confirmar");
         this.consoleState="on";this.powerTestVerified=true;
         msg.textContent="La consola encendió y Uso a distancia confirmó la sesión"+
-          (this.equipmentStored?.has_jailbreak?"; PS5Upload respondió.":".");
+          (this.equipmentStored?.has_jailbreak?"; la consola respondió.":".");
         return true;
       }else if(legacy){
         msg.textContent="Iniciando secuencia de encendido…";

@@ -16,6 +16,11 @@ const Panel = elements.get("ps5-connect-panel");
 
 test("an open HA frontend loads the new wizard alongside previous registrations", async () => {
   const {version} = require("../../custom_components/ps5_connect/manifest.json");
+  const fs = require("node:fs");
+  const dashboard = fs.readFileSync("custom_components/ps5_connect/dashboard.py", "utf8");
+  const panelSource = fs.readFileSync("custom_components/ps5_connect/ps5-connect-panel.js", "utf8");
+  assert.match(dashboard, new RegExp(`PANEL_VERSION = "${version}"`));
+  assert.doesNotMatch(panelSource, /PS5Upload/);
   const path = "../../custom_components/ps5_connect/ps5-connect-panel.js";
   await import(path + "?v=0.3.15");
   const previous = elements.get("ps5-connect-panel-v0-3-15");
@@ -105,6 +110,50 @@ function readySetupStatus({avaOnline = true} = {}) {
     lab_controller_profiles: []}};
 }
 
+test("release update offers a direct ELF update and confirms the installed version", async () => {
+  const fields = new Map();
+  const calls = [];
+  const p = Object.assign(Object.create(Panel.prototype), {
+    cfg: {entry: "entry-1"}, online: true,
+    ha: {user: {is_admin: true}, callService: async (...args) => {
+      calls.push(args);
+      return {response: {updated: true, version: "13.1.39"}};
+    }},
+    q(id) {
+      if (!fields.has(id)) fields.set(id, {textContent: "", hidden: false,
+        disabled: false, classList: {add() {}, remove() {}}});
+      return fields.get(id);
+    }
+  });
+
+  p.renderRelease({update_available: true, latest_version: "13.1.39",
+    console_version: "13.1.38"});
+  assert.equal(p.q("#release-title").textContent, "Actualización disponible · v13.1.39");
+  assert.equal(p.q("#update-console-elf").hidden, false);
+
+  await p.updateConsoleElf();
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "ps5_connect");
+  assert.equal(calls[0][1], "update_console_elf");
+  assert.deepEqual(calls[0][2], {entry_id: "entry-1", confirmed: true});
+  assert.equal(p.q("#release-title").textContent, "Consola actualizada · v13.1.39");
+  assert.equal(p.q("#release-detail").textContent, "Versión instalada: v13.1.39");
+  assert.equal(p.q("#update-console-elf").hidden, true);
+});
+
+test("release update action is unavailable to non-admin users", async () => {
+  const calls = [];
+  const p = Object.assign(Object.create(Panel.prototype), {
+    cfg: {entry: "entry-1"}, online: true, ha: {user: {is_admin: false},
+      callService: async (...args) => calls.push(args)},
+    q() { return {textContent: "", hidden: false, disabled: false,
+      classList: {add() {}, remove() {}}}; }
+  });
+  await p.updateConsoleElf();
+  assert.deepEqual(calls, []);
+});
+
 test("loading setup while AVA1 is offline keeps saved choices and does not query users", async () => {
   const p = wizard();
   const calls = [];
@@ -184,7 +233,7 @@ test("failed setup status after an AVA1 drop retries local settings once while p
   assert.equal(p.avaOnline, false);
   assert.equal(p.setupStep, "equipment");
   assert.equal(p.setupLoaded, false);
-  assert.match(p.q("#setup-notice").textContent, /empareja PS5Upload/i);
+  assert.match(p.q("#setup-notice").textContent, /emparejamiento de la consola/i);
   assert.equal(p.setupStatusRetryPending, false);
 });
 

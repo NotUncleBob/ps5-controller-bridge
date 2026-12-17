@@ -28,7 +28,7 @@ from .host_client import prepare_controller_usb
 from .profiles import activate_user, generate_pin, prepare_user, profile_users, users_with_avatars, read_pin_status
 from .package import async_install_package
 from .release_status import ReleaseStatus
-from .ps5upload_start import start_ps5upload
+from .ps5upload_start import start_ps5upload, update_ps5upload
 from .setup import controller_usb_status, external_switch_ids, panel_ready, setup_status, validate_equipment, validate_setup, validate_switch_choice, validate_title_choice, validate_user_choice, verified_catalog_titles
 from .setup_backup import attach_remote_play_backup, load_backup_bundle, reset_values, save_verified_backup
 from .slow_catalog import from_remote_play
@@ -366,7 +366,7 @@ class Coordinator(DataUpdateCoordinator):
                 self.async_update_listeners()
                 return self.library
             if self.engine is None:
-                raise EngineError("PS5Upload pairing is not complete")
+                raise EngineError("console service pairing is not complete")
             if not self.ava_probe_allowed():
                 self.mark_ava_offline(failed=False)
                 return self.unavailable_library(self.library)
@@ -520,9 +520,9 @@ async def _async_register_services(hass):
                 "users", "running_games",
                 "bluetooth_status", "verify_bluetooth", "start_bluetooth",
                 "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
-                "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "check_direct",
+                "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "update_console_elf", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "check_direct",
                 "reset_setup", "restore_setup", "archive_controller", "import_lab_controller"):
-            raise HomeAssistantError("Pair PS5Upload before using console services")
+            raise HomeAssistantError("Connect the console before using its services")
         try:
             if name == "start_ps5upload":
                 if entry.options.get("setup_has_jailbreak") is not True or call.data.get("confirmed") is not True:
@@ -530,10 +530,40 @@ async def _async_register_services(hass):
                 async with coordinator.bootstrap_lock:
                     return await start_ps5upload(
                         async_get_clientsession(hass), entry.data["console"])
+            if name == "update_console_elf":
+                if (entry.options.get("setup_has_jailbreak") is not True
+                        or call.data.get("confirmed") is not True):
+                    raise HomeAssistantError("Confirm the liberated-console setup route first")
+                if engine is None:
+                    raise HomeAssistantError("Connect the console service before updating")
+                async with coordinator.bootstrap_lock:
+                    await engine.connect()
+                    result = await update_ps5upload(
+                        async_get_clientsession(hass), entry.data["console"],
+                        engine.version)
+                    deadline = monotonic() + 60
+                    while True:
+                        try:
+                            await engine.connect()
+                        except (EngineError, PairingError):
+                            pass
+                        if engine.version == result["version"]:
+                            break
+                        if monotonic() >= deadline:
+                            raise EngineError(
+                                "The updated console service version could not be confirmed")
+                        await asyncio.sleep(1)
+                    try:
+                        await coordinator.async_request_refresh()
+                    except UpdateFailed:
+                        LOGGER.warning(
+                            "Updated console service to %s, but the state refresh failed",
+                            result["version"])
+                    return {"updated": True, "version": result["version"]}
             if name in ("begin_ava_pairing", "finish_ava_pairing"):
                 if name == "begin_ava_pairing":
                     if engine is not None:
-                        raise HomeAssistantError("PS5Upload is already paired; use reconfigure to pair again")
+                        raise HomeAssistantError("The console is already paired; use reconfigure to pair again")
                     result = await pairing_manager.begin(entry.entry_id, entry.data["console"])
                     if not result["paired"]:
                         return result
@@ -826,7 +856,7 @@ async def _async_register_services(hass):
                 if entry.options.get("setup_has_jailbreak") is not True:
                     raise HomeAssistantError("Choose the jailbreak setup route first")
                 if engine is None:
-                    raise HomeAssistantError("Pair PS5Upload before validating a title")
+                    raise HomeAssistantError("Connect the console before validating a title")
                 _, profile_info = await coordinator.async_ava_read(
                     engine.profile_info, propagate=True)
                 profiles = profile_users(profile_info)
@@ -834,7 +864,7 @@ async def _async_register_services(hass):
                 # Reuse it within the coordinator's short refresh interval.
                 catalog = await coordinator.refresh_library()
                 if catalog.get("available") is False:
-                    raise HomeAssistantError("PS5Upload is unavailable; the catalog cannot be verified")
+                    raise HomeAssistantError("The console is unavailable; the catalog cannot be verified")
                 try:
                     validate_user_choice(entry.options.get("setup_uid"), profiles)
                     title_id = validate_title_choice(
@@ -848,13 +878,13 @@ async def _async_register_services(hass):
                 return {"title_id": title_id}
             if name == "save_setup":
                 if engine is None:
-                    raise HomeAssistantError("Pair PS5Upload before saving setup")
+                    raise HomeAssistantError("Connect the console before saving setup")
                 _, profile_info = await coordinator.async_ava_read(
                     engine.profile_info, propagate=True)
                 profiles = profile_users(profile_info)
                 catalog = await coordinator.refresh_library(force=True)
                 if catalog.get("available") is False:
-                    raise HomeAssistantError("PS5Upload is unavailable; setup cannot be verified")
+                    raise HomeAssistantError("The console is unavailable; setup cannot be verified")
                 try:
                     titles = verified_catalog_titles(catalog)
                     selected = validate_setup(
@@ -876,13 +906,13 @@ async def _async_register_services(hass):
                 return selected
             if name == "activate_account":
                 if engine is None:
-                    raise HomeAssistantError("Pair PS5Upload before activating an account")
+                    raise HomeAssistantError("Connect the console before activating an account")
                 _, result = await coordinator.async_ava_read(
                     lambda: activate_user(engine, call.data["uid"]), propagate=True)
                 return result
             if name == "prepare_user":
                 if engine is None:
-                    raise HomeAssistantError("Pair PS5Upload before preparing a user")
+                    raise HomeAssistantError("Connect the console before preparing a user")
                 _, prepared = await coordinator.async_ava_read(
                     lambda: prepare_user(engine, call.data["uid"]), propagate=True)
                 hass.config_entries.async_update_entry(
@@ -917,7 +947,7 @@ async def _async_register_services(hass):
                     raise HomeAssistantError("Save the setup route first")
                 if route:
                     if engine is None:
-                        raise HomeAssistantError("PS5Upload is required to verify this console profile")
+                        raise HomeAssistantError("A console connection is required to verify this profile")
                     uid = entry.options.get("setup_uid")
                     _, profile_info = await coordinator.async_ava_read(
                         engine.profile_info, propagate=True)
@@ -970,7 +1000,7 @@ async def _async_register_services(hass):
                 return removed
             if name in ("generate_pin", "pin_status"):
                 if engine is None:
-                    raise HomeAssistantError("Pair PS5Upload before reading Remote Play status")
+                    raise HomeAssistantError("Connect the console before reading Remote Play status")
                 uid = entry.options.get("setup_uid") if call.data.get("check_account") else None
                 if name == "generate_pin":
                     _, result = await coordinator.async_ava_read(
@@ -1127,13 +1157,13 @@ async def _async_register_services(hass):
         except (EngineError, PairingError) as exc:
             raise HomeAssistantError(str(exc)) from exc
 
-    names = ("check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
+    names = ("check_direct", "list_games", "running_games", "operations", "start_ps5upload", "update_console_elf", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status",
              "launch", "stop", "suspend", "resume", "power", "import_lab_controller",
              "controller_usb_status", "prepare_controller_usb", "recent_games")
-    required_response = {"check_direct", "list_games", "running_games", "operations", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
+    required_response = {"check_direct", "list_games", "running_games", "operations", "start_ps5upload", "update_console_elf", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live",
              "users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status"}
-    admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
+    admin = {"users", "setup_status", "save_equipment", "save_switch", "save_title", "begin_ava_pairing", "finish_ava_pairing", "start_ps5upload", "update_console_elf", "start_slow_scan", "slow_scan_status", "bluetooth_status", "verify_bluetooth", "start_bluetooth", "open_bluetooth_live", "press_bluetooth_live", "close_bluetooth_live", "pair_remote_play", "verify_remote_play", "remove_remote_play", "wake_from_rest", "archive_controller", "import_lab_controller", "reset_setup", "restore_setup", "save_setup", "activate_account", "prepare_user", "generate_pin", "pin_status", "power"}
     required_response.update(("controller_usb_status", "prepare_controller_usb", "recent_games"))
     admin.update(("controller_usb_status", "prepare_controller_usb"))
     for name in names:
@@ -1155,6 +1185,8 @@ async def _async_register_services(hass):
         elif name == "prepare_controller_usb":
             fields[vol.Optional("allow_temporary_cleanup", default=False)] = bool
         elif name == "start_ps5upload":
+            fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
+        elif name == "update_console_elf":
             fields[vol.Required("confirmed")] = vol.All(bool, vol.In([True]))
         elif name == "start_slow_scan":
             fields[vol.Optional("language", default="eng")] = vol.In(

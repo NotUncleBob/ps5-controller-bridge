@@ -3,12 +3,12 @@
     "step": {
       "user": {
         "title": "PS5 Connect",
-        "description": "Add your console now. Continue setup in the PS5 Connect panel and pair PS5Upload when it is ready.",
+        "description": "Add your console now. Continue setup in the PS5 Connect panel and pair the console service when it is ready.",
         "data": {"console": "Console IP address or host"}
       },
       "pair": {
-        "title": "Pair with PS5Upload",
-        "description": "Enter the six digit pairing code shown by the console helper.",
+        "title": "Pair with the console",
+        "description": "Enter the six digit pairing code shown on the console.",
         "data": {"code": "Pairing code"}
       },
       "reconfigure": {
@@ -18,12 +18,12 @@
     },
     "error": {
       "invalid_input": "Enter a valid console address.",
-      "cannot_connect": "The PS5Upload helper is not available.",
+      "cannot_connect": "The console service is not available.",
       "pairing_failed": "Pairing failed."
     },
     "abort": {
-      "pairing_closed": "Open pairing on the console helper and try again.",
-      "cannot_connect": "The PS5Upload helper is not available.",
+      "pairing_closed": "Open pairing on the console and try again.",
+      "cannot_connect": "The console service is not available.",
       "pairing_failed": "Pairing failed.",
       "already_configured": "This console is already configured."
     }

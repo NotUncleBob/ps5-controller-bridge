@@ -2,11 +2,20 @@ check_direct:
   name: Check direct connection
   description: Check the paired AVA1 connection.
 start_ps5upload:
-  name: Start PS5Upload on a liberated console
-  description: When PS5Upload is absent, send only its verified stable ELF to the existing loader of the configured local console. Administrator only.
+  name: Start the console service
+  description: If the service is not responding, send its verified stable ELF to the existing loader of the configured local console. Administrator only.
   fields:
     confirmed:
       name: Console is already liberated
+      required: true
+      selector:
+        boolean:
+update_console_elf:
+  name: Update console service
+  description: Send the latest verified ELF to the configured console's existing loader and confirm the new version is responding. Administrator only.
+  fields:
+    confirmed:
+      name: Confirm update
       required: true
       selector:
         boolean:
@@ -144,7 +153,7 @@ save_switch:
           domain: switch
 save_title:
   name: Save jailbreak application
-  description: Validate an installed application against the complete PS5Upload catalog and save it. Administrator only.
+  description: Validate an installed application against the complete console catalog and save it. Administrator only.
   fields:
     title_id:
       name: Application ID
@@ -152,14 +161,14 @@ save_title:
       selector:
         text:
 begin_ava_pairing:
-  name: Begin PS5Upload pairing
-  description: Open a short-lived pairing session with PS5Upload on the configured console. Administrator only.
+  name: Begin console pairing
+  description: Open a short-lived pairing session with the configured console. Administrator only.
 finish_ava_pairing:
-  name: Finish PS5Upload pairing
-  description: Submit the six-digit code shown by PS5Upload and verify the paired connection. Administrator only.
+  name: Finish console pairing
+  description: Submit the six-digit code shown by the console and verify the paired connection. Administrator only.
   fields:
     code:
-      name: PS5Upload pairing code
+      name: Pairing code
       required: true
       selector:
         text:
@@ -188,7 +197,7 @@ import_lab_controller:
         text:
 reset_setup:
   name: Restart PS5 Connect setup
-  description: Save and verify private backups, then clear the PS5Upload pairing, local Remote Play profiles, controller identities and setup choices. The console address remains. Administrator only.
+  description: Save and verify private backups, then clear the console pairing, local Remote Play profiles, controller identities and setup choices. The console address remains. Administrator only.
   fields:
     confirmed:
       name: Confirm reset
@@ -197,7 +206,7 @@ reset_setup:
         boolean:
 restore_setup:
   name: Restore PS5 Connect setup backup
-  description: Restore the PS5Upload pairing, local Remote Play profiles, controller identities and setup choices from a verified backup ID. Administrator only.
+  description: Restore the console pairing, local Remote Play profiles, controller identities and setup choices from a verified backup ID. Administrator only.
   fields:
     backup_id:
       name: Backup ID
@@ -263,13 +272,13 @@ pair_remote_play:
   fields:
     profile:
       name: Local profile name
-      description: Required when PS5Upload is not used.
+      description: Required when the console service is not used.
       required: false
       selector:
         text:
     account_id_b64:
       name: Account ID in base64
-      description: Required when PS5Upload is not used.
+      description: Required when the console service is not used.
       required: false
       selector:
         text:
@@ -325,7 +334,7 @@ generate_pin:
   description: Ask the console to create a pairing PIN. Administrator only.
   fields:
     check_account:
-      description: Compare the PIN account reported by PS5Upload with the selected profile.
+      description: Compare the PIN account reported by the console with the selected profile.
       selector:
         boolean:
 pin_status:
@@ -341,7 +350,7 @@ operations:
   description: List supported AVA1 operations.
 launch:
   name: Launch
-  description: Launch an application by title ID through PS5Upload, or a confirmed scanned title through Remote Play when configured without jailbreak.
+  description: Launch an application by title ID through the console service, or a confirmed scanned title through Remote Play when configured without jailbreak.
   fields:
     title_id:
       name: Title ID

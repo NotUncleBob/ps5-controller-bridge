@@ -3,12 +3,12 @@
     "step": {
       "user": {
         "title": "PS5 Connect",
-        "description": "Añade la consola ahora. Continúa la configuración en el panel PS5 Connect y empareja PS5Upload cuando esté listo.",
+        "description": "Añade la consola. Continúa la configuración en el panel PS5 Connect y empareja el servicio de consola cuando esté listo.",
         "data": {"console": "Dirección IP o nombre de la consola"}
       },
       "pair": {
-        "title": "Emparejar con PS5Upload",
-        "description": "Introduce el código de seis dígitos que muestra el ayudante en la consola.",
+        "title": "Emparejar con la consola",
+        "description": "Introduce el código de seis dígitos que aparece en la consola.",
         "data": {"code": "Código de emparejamiento"}
       },
       "reconfigure": {
@@ -18,12 +18,12 @@
     },
     "error": {
       "invalid_input": "Introduce una dirección válida de la consola.",
-      "cannot_connect": "PS5Upload no está disponible en la consola.",
+      "cannot_connect": "El servicio de consola no está disponible.",
       "pairing_failed": "Falló el emparejamiento."
     },
     "abort": {
-      "pairing_closed": "Abre el emparejamiento en el ayudante e inténtalo de nuevo.",
-      "cannot_connect": "PS5Upload no está disponible en la consola.",
+      "pairing_closed": "Abre el emparejamiento en la consola e inténtalo de nuevo.",
+      "cannot_connect": "El servicio de consola no está disponible.",
       "pairing_failed": "Falló el emparejamiento.",
       "already_configured": "Esta consola ya está configurada."
     }

@@ -116,3 +116,7 @@ The original MIT copyright and license are retained in [LICENSE](LICENSE).
 ## PS5 Connect
 
 La integración de Home Assistant en desarrollo y su estado de verificación están documentados en [PS5 Connect](PS5_CONNECT.md). El puente Bluetooth original y sus instrucciones se conservan arriba.
+
+## Agradecimientos
+
+PS5 Connect utiliza [PS5Upload](https://github.com/phantomptr/ps5upload) como dependencia para comunicarse con la consola. Gracias a sus autores y colaboradores por su trabajo.

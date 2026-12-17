@@ -28,6 +28,8 @@ sys.modules[wire.__name__] = wire
 release = types.ModuleType(package.__name__ + ".release_status")
 release.LATEST_URL = "https://api.github.com/repos/phantomptr/ps5upload/releases/latest"
 release.version = lambda tag: tag.removeprefix("v") if isinstance(tag, str) and tag.startswith("v13.") else None
+release.newer = lambda current, latest: (tuple(map(int, current.split("."))) <
+                                         tuple(map(int, latest.split("."))))
 sys.modules[release.__name__] = release
 try:
     import aiohttp  # noqa: F401
@@ -108,6 +110,39 @@ class StartTests(unittest.IsolatedAsyncioTestCase):
             result = await start.start_ps5upload(session, "192.168.1.50")
         self.assertEqual(result["version"], "13.1.38")
         send.assert_awaited_once_with(start._send_official_elf, "192.168.1.50", image)
+
+    async def test_update_sends_official_elf_even_when_old_service_is_running(self):
+        image = b"\x7fELFofficial"
+        session = Mock()
+        session.get.side_effect = [Response(metadata(image)), Response(image=image)]
+        with (patch.object(start, "_listening", AsyncMock(side_effect=[True, True])) as listening,
+              patch.object(start.asyncio, "to_thread", AsyncMock()) as send):
+            result = await start.update_ps5upload(session, "192.168.1.50", "13.1.37")
+        self.assertEqual(result, {"updated": True, "version": "13.1.38"})
+        send.assert_awaited_once_with(start._send_official_elf, "192.168.1.50", image)
+        self.assertEqual(listening.await_args_list[0].args, ("192.168.1.50", start.AVA_PORT))
+
+    async def test_update_rejects_checksum_mismatch_before_sending(self):
+        image = b"\x7fELFofficial"
+        altered = b"\x7fELFchanged!"
+        self.assertEqual(len(image), len(altered))
+        session = Mock()
+        session.get.side_effect = [Response(metadata(image)), Response(image=altered)]
+        with patch.object(start.asyncio, "to_thread", AsyncMock()) as send:
+            with self.assertRaises(EngineError):
+                await start.update_ps5upload(session, "192.168.1.50", "13.1.37")
+        send.assert_not_awaited()
+
+    async def test_update_does_not_send_same_or_older_release(self):
+        image = b"\x7fELFofficial"
+        session = Mock()
+        session.get.side_effect = [Response(metadata(image)), Response(image=image)]
+        with (patch.object(start, "_listening", AsyncMock()) as listening,
+              patch.object(start.asyncio, "to_thread", AsyncMock()) as send):
+            with self.assertRaises(EngineError):
+                await start.update_ps5upload(session, "192.168.1.50", "13.1.38")
+        listening.assert_not_awaited()
+        send.assert_not_awaited()
 
     async def test_checksum_mismatch_never_reaches_loader(self):
         image = b"\x7fELFofficial"

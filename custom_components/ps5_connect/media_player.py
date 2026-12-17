@@ -120,14 +120,14 @@ class Console(CoordinatorEntity, MediaPlayerEntity):
     async def control(self, action, title):
         if self.coordinator.config_entry.options.get("setup_has_jailbreak") is False:
             if action != "launch":
-                raise HomeAssistantError("This action needs PS5Upload")
+                raise HomeAssistantError("This action requires a connection to the console")
             await self.hass.services.async_call(
                 "ps5_connect", "launch",
                 {"entry_id": self.coordinator.config_entry.entry_id,
                  "title_id": title}, blocking=True)
             return
         if self.coordinator.engine is None:
-            raise HomeAssistantError("Pair PS5Upload before controlling titles")
+            raise HomeAssistantError("Connect the console before controlling titles")
         service = {"kill": "stop"}.get(action, action)
         await self.hass.services.async_call(
             "ps5_connect", service,
@@ -222,9 +222,9 @@ class Game(CoordinatorEntity, MediaPlayerEntity):
 
     async def async_media_stop(self):
         if self.coordinator.config_entry.options.get("setup_has_jailbreak") is False:
-            raise HomeAssistantError("Stopping a game needs PS5Upload")
+            raise HomeAssistantError("Stopping a game requires a connection to the console")
         if self.coordinator.engine is None:
-            raise HomeAssistantError("Pair PS5Upload before controlling titles")
+            raise HomeAssistantError("Connect the console before controlling titles")
         await self.hass.services.async_call(
             "ps5_connect", "stop",
             {"entry_id": self._entry.entry_id, "title_id": self._title_id},
